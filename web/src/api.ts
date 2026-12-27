@@ -106,10 +106,14 @@ export const useConsole = defineStore('console', () => {
   })
   const refresh = ref(0)
   const admin = computed(() => actor.value?.admin === true)
-  const can = (permission: string) =>
-    admin.value || permission === 'login' || actor.value?.permissions.includes(permission)
+  function can(permission: string): boolean {
+    if (permission === 'card_access') {
+      return ['issue', 'cards', 'card_freeze', 'card_delete', 'card_void_active'].some(can)
+    }
+    return admin.value || permission === 'login' || !!actor.value?.permissions.includes(permission)
+  }
   const first = computed(() =>
-    can('reports') ? 'overview' : can('issue') ? 'cards' : can('users') ? 'users' : 'ledger'
+    can('reports') ? 'overview' : can('card_access') ? 'cards' : can('users') ? 'users' : 'ledger'
   )
   function clear() {
     actor.value = undefined

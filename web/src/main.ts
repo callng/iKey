@@ -1,6 +1,6 @@
 import { createApp, h } from 'vue'
 import { createPinia } from 'pinia'
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory, RouterView } from 'vue-router'
 import { ElConfigProvider, ElLoading } from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import 'element-plus/es/components/message/style/css'
@@ -15,11 +15,22 @@ import { showError, useConsole } from './api'
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    ...pages.map((page) => ({
-      name: page.key,
-      path: '/' + page.key,
-      component: page.key === 'overview' ? () => import('./Overview.vue') : () => import('./Records.vue'),
-    })),
+    { path: '/docs/:operation?', name: 'docs', component: () => import('./ApiDocs.vue') },
+    {
+      path: '/',
+      component: App,
+      redirect: '/overview',
+      children: pages.map((page) => ({
+        name: page.key,
+        path: page.key,
+        component:
+          page.key === 'overview'
+            ? () => import('./Overview.vue')
+            : page.key === 'cards'
+              ? () => import('./CardInventory.vue')
+              : () => import('./Records.vue'),
+      })),
+    },
     { path: '/:pathMatch(.*)*', redirect: '/overview' },
   ],
 })
@@ -31,7 +42,7 @@ router.beforeEach((to, from) => {
   }
 })
 
-const app = createApp({ render: () => h(ElConfigProvider, { locale: zhCn }, () => h(App)) })
+const app = createApp({ render: () => h(ElConfigProvider, { locale: zhCn }, () => h(RouterView)) })
 app.config.errorHandler = (err) => {
   console.error(err)
   showError(err)

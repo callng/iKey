@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Check, Download, Ticket } from '@lucide/vue'
+import { Check, Copy, Download, Ticket } from '@lucide/vue'
 import { all, ApiError, download, requestID, showError, useConsole, write, type Model, type Row } from './api'
-import { dateTime, duration, label, money } from './format'
+import { benefits, label, money } from './format'
+import { copyCards } from './clipboard'
+const props = defineProps<{ initial?: Row }>()
 const emit = defineEmits<{ close: [] }>()
 const state = useConsole()
 const router = useRouter()
 const visible = ref(true)
 const plans = ref<Row[]>([])
-const app = ref<number | undefined>(state.app)
+const app = ref<number | undefined>(props.initial?.app_id ?? state.app)
 const planID = ref<number>()
 const quantity = ref(1)
 const note = ref('')
@@ -18,23 +20,16 @@ const loading = ref(true)
 const result = ref<Model['Batch']>()
 const quote = ref<Model['Quote']>()
 const error = ref('')
+const copying = ref(false)
+const round = ref(0)
 const choices = computed(() => plans.value.filter((p) => app.value === undefined || p.app_id === app.value))
 const plan = computed(() => choices.value.find((p) => p.id === planID.value))
-const benefits = computed(() => {
-  const current = quote.value?.plan ?? plan.value
-  if (!current) return ''
-  const lines = Object.entries(current.features as Record<string, number>).map(
-    ([key, value]) => key + ' ' + duration(value)
-  )
-  if (current.points) lines.push(current.points + ' 点')
-  if (current.wallet_value) lines.push(money(current.wallet_value))
-  return lines.join('，')
-})
+const selected = computed(() => quote.value?.plan ?? plan.value)
 let requestKey = requestID()
 all('plans', { enabled: 1 })
   .then((response) => {
     plans.value = response
-    planID.value = choices.value[0]?.id
+    planID.value = choices.value.find((item) => item.id === props.initial?.id)?.id ?? choices.value[0]?.id
   })
   .catch(showError)
   .finally(() => (loading.value = false))
@@ -43,7 +38,7 @@ function body() {
   return { plan_id: planID.value, quantity: quantity.value, note: note.value }
 }
 watch(
-  [planID, quantity],
+  [planID, quantity, round],
   (_, __, cleanup) => {
     quote.value = undefined
     error.value = ''
@@ -68,9 +63,33 @@ watch(
 watch(note, () => {
   requestKey = requestID()
 })
-function openPage(path: '/plans' | '/batches') {
+function openPage(path: '/plans' | '/cards') {
   visible.value = false
-  router.push({ path, query: { app_id: app.value ?? 0, new: path === '/plans' ? 1 : undefined } })
+  router.push({
+    path,
+    query: {
+      app_id: selected.value?.app_id ?? app.value ?? 0,
+      new: path === '/plans' ? 1 : undefined,
+      batch_id: result.value?.batch_id,
+    },
+  })
+}
+async function copyBatch() {
+  if (!result.value || copying.value) return
+  copying.value = true
+  try {
+    await copyCards({ all: true, filters: { batch_id: String(result.value.batch_id) } })
+    state.reload()
+  } catch (err) {
+    showError(err)
+  } finally {
+    copying.value = false
+  }
+}
+function another() {
+  result.value = undefined
+  note.value = ''
+  round.value++
 }
 async function submit() {
   if (!quote.value || busy.value) return
@@ -97,6 +116,8 @@ async function submit() {
   <el-dialog
     v-model="visible"
     title="提卡"
+    align-center
+    class="editor-dialog"
     width="500px"
     :close-on-click-modal="false"
     :show-close="!busy"
@@ -106,12 +127,19 @@ async function submit() {
     <div v-if="result" class="batch-success">
       <span class="success-mark"><Check :size="30" /></span>
       <h2>成功生成 {{ result.quantity }} 张卡密</h2>
-      <p>批次 #{{ result.batch_id }} · {{ dateTime(result.download_until) }} 前可下载</p>
-      <el-button type="primary" @click="download('/batches/' + result.batch_id + '/download')">
-        <Download :size="16" />
-        下载卡密
-      </el-button>
-      <el-button @click="openPage('/batches')">查看提卡批次</el-button>
+      <p>批次 #{{ result.batch_id }} · {{ selected?.name }} · 未使用期间可提取</p>
+      <div class="actions">
+        <el-button type="primary" :loading="copying" @click="copyBatch">
+          <Copy :size="16" />{{ result.quantity === 1 ? '复制卡密' : '复制全部' }}
+        </el-button>
+        <el-button @click="download('/batches/' + result.batch_id + '/download').then(state.reload)">
+          <Download :size="16" />下载本批次
+        </el-button>
+      </div>
+      <div class="actions batch-links">
+        <el-button link type="primary" @click="openPage('/cards')">查看本批明细</el-button>
+        <el-button link type="primary" @click="another">继续提卡</el-button>
+      </div>
     </div>
     <el-form v-else label-position="top" v-loading="loading" :disabled="busy">
       <el-form-item label="应用">
@@ -129,12 +157,18 @@ async function submit() {
             :label="[p.app_name || '平台', p.name, label(p.kind)].join(' · ')"
           />
         </el-select>
-        <span v-if="plan" class="muted">{{ benefits }}</span>
       </el-form-item>
+      <div v-if="selected" class="quote benefits-summary">
+        <div>
+          <span>{{ selected.kind === 'wallet' ? '代理获得' : '用户每张获得' }}</span>
+          <b>{{ benefits(selected) }}</b>
+        </div>
+        <p v-if="selected.kind !== 'wallet'" class="muted">
+          {{ selected.kind === 'single' ? '首次成功登录时激活' : '核销时叠加到账号' }}
+        </p>
+      </div>
       <el-alert v-if="!loading && !choices.length" type="info" :closable="false" title="当前范围没有可提卡类">
-        <el-button v-if="state.admin" link type="primary" @click="openPage('/plans')">
-          创建卡类
-        </el-button>
+        <el-button v-if="state.admin" link type="primary" @click="openPage('/plans')"> 创建卡类 </el-button>
       </el-alert>
       <el-form-item label="提卡数量">
         <el-input-number v-model="quantity" :min="1" :max="1000" :precision="0" />
@@ -145,15 +179,15 @@ async function submit() {
       </el-form-item>
       <div v-if="quote" class="quote">
         <div v-if="!state.admin">
-          <span>实际单价</span>
+          <span>代理进价 / 张</span>
           <b>{{ money(quote.unit_price) }}</b>
         </div>
         <div>
-          <span>{{ state.admin ? '平台发卡' : '本次扣款' }}</span>
-          <strong>{{ money(quote.total) }}</strong>
+          <span>{{ state.admin ? '平台直接发卡' : '代理本次扣款' }}</span>
+          <strong>{{ state.admin ? quantity + ' 张' : money(quote.total) }}</strong>
         </div>
         <div v-if="!state.admin">
-          <span>预计余额</span>
+          <span>代理钱包余额</span>
           <b :class="{ negative: quote.remaining < 0 }">
             {{ money(quote.balance) }} → {{ money(quote.remaining) }}
           </b>

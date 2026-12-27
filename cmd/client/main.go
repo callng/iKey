@@ -24,18 +24,66 @@ import (
 )
 
 type connection struct {
-	url   string
-	token string
-	http  *http.Client
+	url        string
+	token      string
+	debitID    string
+	http       *http.Client
+	readSecret func(string) (string, error)
+}
+
+type updateInfo struct {
+	Version   string `json:"version"`
+	Force     bool   `json:"force_update"`
+	Available bool   `json:"update_available"`
+	URL       string `json:"update_url"`
+	Notes     string `json:"release_notes"`
+}
+
+func (u updateInfo) show() {
+	if !u.Available {
+		return
+	}
+	title := "发现新版本"
+	if u.Force {
+		title = "需要更新版本"
+	}
+	fmt.Printf("%s %s\n", title, u.Version)
+	if u.Notes != "" {
+		fmt.Println(u.Notes)
+	}
+	if u.URL != "" {
+		fmt.Println("下载地址", u.URL)
+	}
 }
 
 type lease struct {
-	Token      string               `json:"token"`
-	ServerTime time.Time            `json:"server_time"`
-	Until      time.Time            `json:"valid_until"`
-	Heartbeat  int                  `json:"heartbeat"`
-	Features   map[string]time.Time `json:"features"`
-	Points     int64                `json:"points"`
+	updateInfo
+	Token         string               `json:"token"`
+	ServerTime    time.Time            `json:"server_time"`
+	Until         time.Time            `json:"valid_until"`
+	Heartbeat     int                  `json:"heartbeat"`
+	Features      map[string]time.Time `json:"features"`
+	Points        int64                `json:"points"`
+	Billing       string               `json:"billing_mode"`
+	OnlineSeconds int64                `json:"online_seconds"`
+	Calendar      *time.Time           `json:"calendar_expires_at"`
+}
+
+func (p lease) balance() string {
+	var parts []string
+	if p.Billing != "time" || p.Points > 0 {
+		parts = append(parts, fmt.Sprintf("%d 点", p.Points))
+	}
+	if p.Calendar != nil && p.Calendar.After(p.ServerTime) {
+		parts = append(parts, "自然到期 "+p.Calendar.Local().Format("2006-01-02 15:04:05"))
+	}
+	if p.OnlineSeconds > 0 {
+		parts = append(parts, "剩余在线 "+(time.Duration(p.OnlineSeconds)*time.Second).String())
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, " · ") + " · "
 }
 
 type rejection struct {
@@ -59,6 +107,9 @@ func (c *connection) send(ctx context.Context, method, path string, body, out an
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if path == "/point-debits" {
+		req.Header.Set("Idempotency-Key", c.debitID)
 	}
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
@@ -112,16 +163,50 @@ func (p lease) deadline(start time.Time, feature string) (time.Time, error) {
 	return end, nil
 }
 
-func (c *connection) run(ctx context.Context, identity map[string]string, feature string, once bool) error {
+func (c *connection) run(ctx context.Context, identity map[string]string, feature string, once bool) (result error) {
 	var information struct {
-		Notice string `json:"notice"`
+		updateInfo
+		Notice    string `json:"notice"`
+		LoginMode string `json:"login_mode"`
 	}
-	if err := c.send(ctx, "GET", "/apps/"+url.PathEscape(identity["app_id"])+"/config", nil, &information); err != nil {
+	configPath := "/apps/" + url.PathEscape(identity["app_id"]) + "/config?version=" + url.QueryEscape(identity["version"])
+	if err := c.send(ctx, "GET", configPath, nil, &information); err != nil {
 		return err
 	}
 	if information.Notice != "" {
 		fmt.Println(information.Notice)
 	}
+	information.show()
+	if information.Force && information.Available {
+		return &rejection{Code: "UPGRADE_REQUIRED", Message: "请更新软件后再登录"}
+	}
+	if information.LoginMode == "account" && identity["username"] == "" {
+		return errors.New("该应用仅支持账号密码登录，请用 -user 指定账号")
+	}
+	if information.LoginMode == "card" && identity["username"] != "" {
+		return errors.New("该应用仅支持卡密登录，请去掉 -user 参数")
+	}
+	if c.readSecret != nil {
+		field, prompt := "card", "登录卡密"
+		if identity["username"] != "" {
+			field, prompt = "password", "账号密码"
+		}
+		secret, err := c.readSecret(prompt)
+		if err != nil {
+			return err
+		}
+		identity[field] = secret
+	}
+	// A required release can go live after startup or between heartbeats.
+	defer func() {
+		var denied *rejection
+		if errors.As(result, &denied) && denied.Code == "UPGRADE_REQUIRED" {
+			var latest updateInfo
+			if c.send(ctx, "GET", configPath, nil, &latest) == nil {
+				latest.show()
+			}
+		}
+	}()
 	var current lease
 	start := time.Now()
 	if err := c.send(ctx, "POST", "/sessions", identity, &current); err != nil {
@@ -133,12 +218,33 @@ func (c *connection) run(ctx context.Context, identity map[string]string, featur
 	}
 	c.token = current.Token
 	defer c.close()
+	if current.Version != information.Version {
+		current.show()
+	}
 	deadline, err := current.deadline(start, feature)
 	if err != nil {
 		return err
 	}
 	checkCtx, cancel := context.WithDeadline(ctx, deadline)
-	err = c.send(checkCtx, "GET", "/sessions/current/features/"+url.PathEscape(feature), nil, nil)
+	if c.debitID != "" {
+		var debit struct {
+			Points int64 `json:"points"`
+			Cost   int64 `json:"cost"`
+		}
+		err = c.send(checkCtx, "POST", "/point-debits", map[string]string{"feature": feature}, &debit)
+		if err == nil {
+			current.Points = debit.Points
+			fmt.Printf("功能消费 %d 点\n", debit.Cost)
+		}
+	} else {
+		var rule struct {
+			Cost int64 `json:"cost"`
+		}
+		err = c.send(checkCtx, "GET", "/sessions/current/features/"+url.PathEscape(feature), nil, &rule)
+		if err == nil && rule.Cost > 0 {
+			fmt.Printf("功能计价 %d 点/次 · 本次仅验证权限\n", rule.Cost)
+		}
+	}
 	cancel()
 	if err != nil {
 		return err
@@ -146,7 +252,7 @@ func (c *connection) run(ctx context.Context, identity map[string]string, featur
 	if !time.Now().Before(deadline) {
 		return errors.New("许可已到期")
 	}
-	fmt.Printf("授权通过 · %s · %d 点 · 剩余许可 %s\n", feature, current.Points, time.Until(deadline).Round(time.Second))
+	fmt.Printf("授权通过 · %s · %s剩余许可 %s\n", feature, current.balance(), time.Until(deadline).Round(time.Second))
 	if once {
 		return nil
 	}
@@ -183,25 +289,43 @@ func (c *connection) run(ctx context.Context, identity map[string]string, featur
 				next = 2 * time.Second
 				continue
 			}
+			if renewed.Version != current.Version {
+				renewed.show()
+			}
 			start, current = sent, renewed
 			deadline, err = current.deadline(start, feature)
 			if err != nil {
 				return err
 			}
-			fmt.Printf("心跳通过 · %d 点 · 剩余许可 %s\n", current.Points, time.Until(deadline).Round(time.Second))
+			fmt.Printf("心跳通过 · %s剩余许可 %s\n", current.balance(), time.Until(deadline).Round(time.Second))
 			break
 		}
 	}
 }
 
+func readSecret(prompt string) (string, error) {
+	if term.IsTerminal(int(os.Stdin.Fd())) {
+		fmt.Printf("输入%s ", prompt)
+		secret, err := term.ReadPassword(int(os.Stdin.Fd()))
+		fmt.Println()
+		return string(secret), err
+	}
+	scanner := bufio.NewScanner(os.Stdin)
+	if !scanner.Scan() {
+		return "", errors.New("请在标准输入提供" + prompt)
+	}
+	return scanner.Text(), nil
+}
+
 func run() error {
 	server := flag.String("server", "http://127.0.0.1:8080", "iKey 地址")
 	app := flag.String("app", "", "应用编号")
-	user := flag.String("user", "", "账号，留空表示使用单卡")
+	user := flag.String("user", "", "账号，留空表示使用登录卡密")
 	version := flag.String("version", "1.0.0", "客户端版本")
 	device := flag.String("device", "", "设备标识")
 	feature := flag.String("feature", "app.run", "运行所需的功能")
 	once := flag.Bool("once", false, "只验证一次并退出")
+	debitID := flag.String("debit", "", "执行一次功能扣点，填写本次业务请求编号，重试沿用相同编号")
 	flag.Parse()
 	target, err := url.Parse(*server)
 	if err != nil || target.Host == "" || target.User != nil || target.RawQuery != "" || target.Fragment != "" {
@@ -215,29 +339,12 @@ func run() error {
 		return errors.New("请填写 -app 和 -device")
 	}
 	identity := map[string]string{"app_id": *app, "device": *device, "version": *version}
-	field, prompt := "card", "单卡卡密"
 	if *user != "" {
 		identity["username"] = *user
-		field, prompt = "password", "账号密码"
-	}
-	if term.IsTerminal(int(os.Stdin.Fd())) {
-		fmt.Printf("输入%s ", prompt)
-		secret, err := term.ReadPassword(int(os.Stdin.Fd()))
-		fmt.Println()
-		if err != nil {
-			return err
-		}
-		identity[field] = string(secret)
-	} else {
-		scanner := bufio.NewScanner(os.Stdin)
-		if !scanner.Scan() {
-			return errors.New("请在标准输入提供" + prompt)
-		}
-		identity[field] = scanner.Text()
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
-	c := connection{url: strings.TrimRight(*server, "/") + "/api/client/v1", http: &http.Client{
+	c := connection{url: strings.TrimRight(*server, "/") + "/api/client/v1", debitID: *debitID, readSecret: readSecret, http: &http.Client{
 		Timeout:       10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}

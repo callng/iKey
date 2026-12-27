@@ -11,30 +11,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 读取应用配置 */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    app_id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description 成功 */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Config"];
-                    };
-                };
-                default: components["responses"]["Error"];
-            };
-        };
+        /**
+         * 读取应用配置
+         * @description 启动时先读取 login_mode 选择登录入口，同时获取公告、计费方式和版本要求。根据 update_available 和 force_update 判断是否需要升级。
+         */
+        get: operations["config"];
         put?: never;
         post?: never;
         delete?: never;
@@ -52,32 +33,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 注册账号 */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["Identity"];
-                };
-            };
-            responses: {
-                /** @description 成功 */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Registration"];
-                    };
-                };
-                default: components["responses"]["Error"];
-            };
-        };
+        /**
+         * 注册账号
+         * @description 在允许自助注册的应用中创建账号，并发放注册赠送的时间和点数。注册后调用登录接口获取令牌。
+         */
+        post: operations["register"];
         delete?: never;
         options?: never;
         head?: never;
@@ -93,32 +53,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 申请试用 */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["Identity"];
-                };
-            };
-            responses: {
-                /** @description 成功 */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Trial"];
-                    };
-                };
-                default: components["responses"]["Error"];
-            };
-        };
+        /**
+         * 申请试用
+         * @description 使用账号密码领取试用时间或点数。服务端会校验试用间隔，申请时间类试用还会检查已有使用时间。
+         */
+        post: operations["trial"];
         delete?: never;
         options?: never;
         head?: never;
@@ -134,34 +73,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 解除绑定并释放会话 */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    "Idempotency-Key": components["parameters"]["Idempotency"];
-                };
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["Identity"];
-                };
-            };
-            responses: {
-                /** @description 成功 */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Unbind"];
-                    };
-                };
-                default: components["responses"]["Error"];
-            };
-        };
+        /**
+         * 解除设备绑定
+         * @description 解除账号或已激活登录卡的全部设备绑定，结束在线会话，并按应用规则扣除时间或点数。
+         */
+        post: operations["unbind"];
         delete?: never;
         options?: never;
         head?: never;
@@ -177,32 +93,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 变更账号密码 */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["PasswordChange"];
-                };
-            };
-            responses: {
-                /** @description 成功 */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["OK"];
-                    };
-                };
-                default: components["responses"]["Error"];
-            };
-        };
+        /**
+         * 修改账号密码
+         * @description 校验账号的原密码，设置新密码并结束该账号的全部会话。之后需用新密码重新登录。
+         */
+        post: operations["password"];
         delete?: never;
         options?: never;
         head?: never;
@@ -218,32 +113,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 账号或单卡登录 */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["Identity"];
-                };
-            };
-            responses: {
-                /** @description 成功 */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Login"];
-                    };
-                };
-                default: components["responses"]["Error"];
-            };
-        };
+        /**
+         * 卡密或账号登录
+         * @description 登录卡直接提交 card，首次成功登录自动激活，以后用原卡登录。账号登录提交 username 和 password。两种方式任选其一，登录后按 heartbeat 指定的秒数发送心跳。
+         */
+        post: operations["login"];
         delete?: never;
         options?: never;
         head?: never;
@@ -259,28 +133,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 心跳续期 */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description 成功 */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Session"];
-                    };
-                };
-                default: components["responses"]["Error"];
-            };
-        };
+        /**
+         * 心跳续期
+         * @description 刷新许可截止时间、功能权限、余额和更新信息。断线时最多使用到 valid_until，收到明确拒绝时立即停用。
+         */
+        post: operations["heartbeat"];
         delete?: never;
         options?: never;
         head?: never;
@@ -297,28 +154,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** 退出 */
-        delete: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description 成功 */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["OK"];
-                    };
-                };
-                default: components["responses"]["Error"];
-            };
-        };
+        /**
+         * 退出登录
+         * @description 结束当前会话，释放在线名额。最后一台设备退出后立即停止累计在线计时。
+         */
+        delete: operations["logout"];
         options?: never;
         head?: never;
         patch?: never;
@@ -331,30 +171,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 校验指定功能 */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    code: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description 成功 */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Feature"];
-                    };
-                };
-                default: components["responses"]["Error"];
-            };
-        };
+        /**
+         * 校验功能授权
+         * @description 查询指定功能的可用期限和单次价格。校验通过后，收费功能还需在执行前调用按功能扣点接口。
+         */
+        get: operations["feature"];
         put?: never;
         post?: never;
         delete?: never;
@@ -370,54 +191,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 读取自定义数据和可用点数 */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description 成功 */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["UserData"];
-                    };
-                };
-                default: components["responses"]["Error"];
-            };
-        };
-        /** 保存自定义数据 */
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["Data"];
-                };
-            };
-            responses: {
-                /** @description 成功 */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["OK"];
-                    };
-                };
-                default: components["responses"]["Error"];
-            };
-        };
+        /**
+         * 读取数据和点数
+         * @description 获取当前账号或登录卡保存的自定义文本及可用点数。
+         */
+        get: operations["readData"];
+        /**
+         * 保存自定义数据
+         * @description 用提交的文本覆盖当前账号或登录卡的自定义数据。保存结构化内容时，先将其序列化为字符串。
+         */
+        put: operations["saveData"];
         post?: never;
         delete?: never;
         options?: never;
@@ -434,32 +217,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 查询充值卡的原始权益及使用状态 */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["CardQuery"];
-                };
-            };
-            responses: {
-                /** @description 仅查询卡密，已作废的卡返回 CARD_VOID */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["CardPreview"];
-                    };
-                };
-                default: components["responses"]["Error"];
-            };
-        };
+        /**
+         * 预览充值卡
+         * @description 查询卡内权益和核销状态。同时填写账号和密码可按该账号的余额预估到账结果，省略两者则按空账号估算。
+         */
+        post: operations["preview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -475,34 +237,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 兑换用户充值卡 */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    "Idempotency-Key": components["parameters"]["Idempotency"];
-                };
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["Redemption"];
-                };
-            };
-            responses: {
-                /** @description 成功 */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Credit"];
-                    };
-                };
-                default: components["responses"]["Error"];
-            };
-        };
+        /**
+         * 兑换充值卡
+         * @description 核销一张用户充值卡，将发卡时的权益计入指定账号，返回实际到账后的余额和授权期限。
+         */
+        post: operations["redeem"];
         delete?: never;
         options?: never;
         head?: never;
@@ -518,34 +257,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 按功能扣点 */
-        post: {
-            parameters: {
-                query?: never;
-                header: {
-                    "Idempotency-Key": components["parameters"]["Idempotency"];
-                };
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["Debit"];
-                };
-            };
-            responses: {
-                /** @description 成功 */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Charged"];
-                    };
-                };
-                default: components["responses"]["Error"];
-            };
-        };
+        /**
+         * 按功能扣点
+         * @description 服务端根据功能标识核价并实际扣除点数。扣点成功后再执行收费操作，同一笔业务重试要复用请求编号。
+         */
+        post: operations["debit"];
         delete?: never;
         options?: never;
         head?: never;
@@ -738,6 +454,14 @@ export interface paths {
                     tree?: string;
                     status?: string;
                     kind?: string;
+                    frozen?: "0" | "1";
+                    /** @description 1 只查已删除卡密 */
+                    deleted?: "0" | "1";
+                    taken?: "new" | "taken" | "missing" | "available";
+                    used_from?: string;
+                    used_to?: string;
+                    /** @description 查看指定补发任务生成的批次 */
+                    job_id?: number;
                     from?: string;
                     to?: string;
                     expiry_from?: string;
@@ -858,6 +582,309 @@ export interface paths {
             };
         };
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/console/v1/apps/{id}/billing-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 预览登录与计费变更影响 */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-Token": components["parameters"]["Csrf"];
+                };
+                path: {
+                    id: components["parameters"]["AppID"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BillingOptions"];
+                };
+            };
+            responses: {
+                /** @description 成功 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BillingImpact"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/console/v1/apps/{id}/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看应用版本历史和草稿 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["AppID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 成功 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Releases"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        put?: never;
+        /** 保存版本草稿 */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-Token": components["parameters"]["Csrf"];
+                    /** @description 8 到 100 位请求编号，允许字母、数字、点、下划线和连字符。同一笔重试沿用原编号，新业务换新编号。 */
+                    "Idempotency-Key": components["parameters"]["Idempotency"];
+                };
+                path: {
+                    id: components["parameters"]["AppID"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReleaseInput"];
+                };
+            };
+            responses: {
+                /** @description 成功 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ID"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/console/v1/apps/{id}/releases/{release_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 使用原 revision 修改版本草稿 */
+        put: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-Token": components["parameters"]["Csrf"];
+                    /** @description 8 到 100 位请求编号，允许字母、数字、点、下划线和连字符。同一笔重试沿用原编号，新业务换新编号。 */
+                    "Idempotency-Key": components["parameters"]["Idempotency"];
+                };
+                path: {
+                    id: components["parameters"]["AppID"];
+                    release_id: components["parameters"]["ReleaseID"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReleaseInput"];
+                };
+            };
+            responses: {
+                /** @description 成功 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ID"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/console/v1/apps/{id}/releases/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 预览发布或回退的版本和受影响在线人数 */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-Token": components["parameters"]["Csrf"];
+                };
+                path: {
+                    id: components["parameters"]["AppID"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReleaseInput"];
+                };
+            };
+            responses: {
+                /** @description 成功 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReleasePreview"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/console/v1/apps/{id}/releases/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 发布新版或发布已编辑的草稿 */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-Token": components["parameters"]["Csrf"];
+                    /** @description 8 到 100 位请求编号，允许字母、数字、点、下划线和连字符。同一笔重试沿用原编号，新业务换新编号。 */
+                    "Idempotency-Key": components["parameters"]["Idempotency"];
+                };
+                path: {
+                    id: components["parameters"]["AppID"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReleaseInput"];
+                };
+            };
+            responses: {
+                /** @description 成功 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ID"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/console/v1/apps/{id}/releases/{release_id}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 将历史版本及更新策略恢复为当前版本 */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-Token": components["parameters"]["Csrf"];
+                    /** @description 8 到 100 位请求编号，允许字母、数字、点、下划线和连字符。同一笔重试沿用原编号，新业务换新编号。 */
+                    "Idempotency-Key": components["parameters"]["Idempotency"];
+                };
+                path: {
+                    id: components["parameters"]["AppID"];
+                    release_id: components["parameters"]["ReleaseID"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReleaseRollback"];
+                };
+            };
+            responses: {
+                /** @description 成功 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ID"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -1002,10 +1029,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 用户详情 */
+        /** 用户详情与时长、点数流水，默认各返回最近 50 条 */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description 返回早于该编号的时长流水 */
+                    time_before?: number;
+                    /** @description 返回早于该编号的点数流水 */
+                    point_before?: number;
+                };
                 header?: never;
                 path: {
                     id: number;
@@ -1020,14 +1052,14 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["Record"];
+                        "application/json": components["schemas"]["UserDetail"];
                     };
                 };
                 default: components["responses"]["Error"];
             };
         };
         put?: never;
-        /** 管理用户，调整点数时必传请求编号 */
+        /** 管理用户，调整点数或增减时长时必传请求编号 */
         post: {
             parameters: {
                 query?: never;
@@ -1053,6 +1085,98 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["OK"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/console/v1/users/{id}/redemptions/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 管理员预览为指定账号核销充值卡后的权益 */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-Token": components["parameters"]["Csrf"];
+                };
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CardCode"];
+                };
+            };
+            responses: {
+                /** @description 成功 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CardPreview"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/console/v1/users/{id}/redemptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 管理员为指定账号核销用户充值卡 */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-Token": components["parameters"]["Csrf"];
+                    /** @description 8 到 100 位请求编号，允许字母、数字、点、下划线和连字符。同一笔重试沿用原编号，新业务换新编号。 */
+                    "Idempotency-Key": components["parameters"]["Idempotency"];
+                };
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CardCode"];
+                };
+            };
+            responses: {
+                /** @description 成功 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Credit"];
                     };
                 };
                 default: components["responses"]["Error"];
@@ -1203,6 +1327,7 @@ export interface paths {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description 8 到 100 位请求编号，允许字母、数字、点、下划线和连字符。同一笔重试沿用原编号，新业务换新编号。 */
                     "Idempotency-Key": components["parameters"]["Idempotency"];
                     "X-CSRF-Token": components["parameters"]["Csrf"];
                 };
@@ -1375,6 +1500,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "X-CSRF-Token": components["parameters"]["Csrf"];
+                    /** @description 8 到 100 位请求编号，允许字母、数字、点、下划线和连字符。同一笔重试沿用原编号，新业务换新编号。 */
                     "Idempotency-Key": components["parameters"]["Idempotency"];
                 };
                 path?: never;
@@ -1419,6 +1545,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "X-CSRF-Token": components["parameters"]["Csrf"];
+                    /** @description 8 到 100 位请求编号，允许字母、数字、点、下划线和连字符。同一笔重试沿用原编号，新业务换新编号。 */
                     "Idempotency-Key": components["parameters"]["Idempotency"];
                 };
                 path?: never;
@@ -1463,6 +1590,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "X-CSRF-Token": components["parameters"]["Csrf"];
+                    /** @description 8 到 100 位请求编号，允许字母、数字、点、下划线和连字符。同一笔重试沿用原编号，新业务换新编号。 */
                     "Idempotency-Key": components["parameters"]["Idempotency"];
                 };
                 path?: never;
@@ -1589,6 +1717,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "X-CSRF-Token": components["parameters"]["Csrf"];
+                    /** @description 8 到 100 位请求编号，允许字母、数字、点、下划线和连字符。同一笔重试沿用原编号，新业务换新编号。 */
                     "Idempotency-Key": components["parameters"]["Idempotency"];
                 };
                 path?: never;
@@ -1633,6 +1762,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "X-CSRF-Token": components["parameters"]["Csrf"];
+                    /** @description 8 到 100 位请求编号，允许字母、数字、点、下划线和连字符。同一笔重试沿用原编号，新业务换新编号。 */
                     "Idempotency-Key": components["parameters"]["Idempotency"];
                 };
                 path: {
@@ -1673,7 +1803,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 下载原批次卡密 */
+        /** 下载批次中可交付的未使用卡密 */
         get: {
             parameters: {
                 query?: never;
@@ -1705,6 +1835,350 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/console/v1/cards/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 通过完整卡密、尾号或关键字分页检索
+         * @description 查询参数与 lists/cards 相同。完整卡密通过请求体中的 codes 传入，只返回脱敏记录。
+         */
+        post: {
+            parameters: {
+                query?: {
+                    app_id?: number;
+                    page?: number;
+                    size?: number;
+                    plan_id?: number;
+                    batch_id?: number;
+                    id?: number;
+                    agent_id?: number;
+                    tree?: string;
+                    kind?: string;
+                    status?: string;
+                    taken?: string;
+                    frozen?: string;
+                    deleted?: string;
+                    from?: string;
+                    to?: string;
+                    used_from?: string;
+                    used_to?: string;
+                    sort?: string;
+                    order?: string;
+                    before?: number;
+                };
+                header: {
+                    "X-CSRF-Token": components["parameters"]["Csrf"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        codes?: string[];
+                        q?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 卡密列表 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Page"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/console/v1/cards/{id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 复制一张库存卡密 */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-Token": components["parameters"]["Csrf"];
+                };
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 本次交付的一张卡密或跳过原因 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CardDelivery"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/console/v1/cards/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 提取一张或多张库存卡密
+         * @description 传入单个或多个 ids，或使用 all、filters 和 exclude 选择。批量确认时带上预览返回的 version。仅管理员和有提卡权限的原提卡人可提取。
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-Token": components["parameters"]["Csrf"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CardSelection"];
+                };
+            };
+            responses: {
+                /** @description 本次可提取的完整卡密和跳过原因 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CardDelivery"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/console/v1/cards/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 预览卡密批量操作
+         * @description resource 填 cards。action 支持 copy、freeze、unfreeze、void、delete、replace 和 export。确认复制调用 cards/copy，其他批量操作调用 jobs。
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-Token": components["parameters"]["Csrf"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            responses: {
+                /** @description 可处理数量、跳过原因及目标版本 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CardOperationPreview"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/console/v1/cards/{id}/freeze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 冻结未使用卡或已激活登录卡 */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-Token": components["parameters"]["Csrf"];
+                    /** @description 8 到 100 位请求编号，允许字母、数字、点、下划线和连字符。同一笔重试沿用原编号，新业务换新编号。 */
+                    "Idempotency-Key": components["parameters"]["Idempotency"];
+                };
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CardCommand"];
+                };
+            };
+            responses: {
+                /** @description 操作成功 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OK"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/console/v1/cards/{id}/unfreeze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 解冻卡密 */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-Token": components["parameters"]["Csrf"];
+                    /** @description 8 到 100 位请求编号，允许字母、数字、点、下划线和连字符。同一笔重试沿用原编号，新业务换新编号。 */
+                    "Idempotency-Key": components["parameters"]["Idempotency"];
+                };
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CardCommand"];
+                };
+            };
+            responses: {
+                /** @description 操作成功 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OK"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/console/v1/cards/{id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 停用有效卡并从默认卡库移除 */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-CSRF-Token": components["parameters"]["Csrf"];
+                    /** @description 8 到 100 位请求编号，允许字母、数字、点、下划线和连字符。同一笔重试沿用原编号，新业务换新编号。 */
+                    "Idempotency-Key": components["parameters"]["Idempotency"];
+                };
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CardCommand"];
+                };
+            };
+            responses: {
+                /** @description 操作成功 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OK"];
+                    };
+                };
+                default: components["responses"]["Error"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/console/v1/cards/{id}/void": {
         parameters: {
             query?: never;
@@ -1714,12 +2188,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 作废未使用卡或按原权益补发 */
+        /** 作废未使用卡或已激活登录卡，未使用卡可按原权益补发 */
         post: {
             parameters: {
                 query?: never;
                 header: {
                     "X-CSRF-Token": components["parameters"]["Csrf"];
+                    /** @description 8 到 100 位请求编号，允许字母、数字、点、下划线和连字符。同一笔重试沿用原编号，新业务换新编号。 */
                     "Idempotency-Key": components["parameters"]["Idempotency"];
                 };
                 path: {
@@ -1809,6 +2284,7 @@ export interface paths {
                 query?: never;
                 header: {
                     "X-CSRF-Token": components["parameters"]["Csrf"];
+                    /** @description 8 到 100 位请求编号，允许字母、数字、点、下划线和连字符。同一笔重试沿用原编号，新业务换新编号。 */
                     "Idempotency-Key": components["parameters"]["Idempotency"];
                 };
                 path?: never;
@@ -1967,37 +2443,99 @@ export interface components {
         Amounts: {
             [key: string]: number;
         };
+        /**
+         * @description 各功能的授权到期时间，app.run 表示软件启动授权。
+         * @example {
+         *       "app.run": "2027-01-31T08:00:00Z",
+         *       "report.export": "2027-01-15T08:00:00Z"
+         *     }
+         */
         Dates: {
             [key: string]: string;
+        };
+        /**
+         * @description 收费功能标识及每次执行需要的点数。
+         * @example {
+         *       "report.export": 2
+         *     }
+         */
+        FeatureCosts: {
+            [key: string]: number;
         };
         Nodes: components["schemas"]["Node"][];
         Failures: components["schemas"]["Failure"][];
         VoidResult: components["schemas"]["OK"] | components["schemas"]["Batch"];
         OK: {
+            /**
+             * @description 操作是否成功。
+             * @example true
+             */
             ok: boolean;
         };
         Error: {
+            /**
+             * @description 业务错误码。
+             * @example INVALID_ARGUMENT
+             */
             code: string;
+            /**
+             * @description 错误说明。
+             * @example 请求格式或字段有误
+             */
             message: string;
         };
         ID: {
             id: number;
         };
-        Identity: {
-            app_id: string;
+        /**
+         * @description 应用管理中设置的应用编号。
+         * @example desktop
+         */
+        AppCode: string;
+        /**
+         * @description 客户端当前版本，按语义化版本比较。
+         * @example 1.0.0
+         */
+        ClientVersion: string;
+        ClientInfo: {
+            app_id: components["schemas"]["AppCode"];
+            /**
+             * @description 稳定的设备标识，最长 200 字节。
+             * @example PC-01
+             */
             device: string;
-            version: string;
-            username?: string;
-            password?: string;
-            card?: string;
+            version: components["schemas"]["ClientVersion"];
         };
-        PasswordChange: {
-            app_id: string;
-            device: string;
-            version: string;
-            username?: string;
-            password?: string;
-            card?: string;
+        /** 账号密码 */
+        AccountIdentity: components["schemas"]["ClientInfo"] & {
+            /**
+             * @description 当前应用内的用户账号，最长 80 字节。
+             * @example demo
+             */
+            username: string;
+            /**
+             * Format: password
+             * @description 用户密码，长度为 8 到 128 字节。
+             * @example <用户密码>
+             */
+            password: string;
+        };
+        /** 卡密登录 */
+        SingleCardIdentity: components["schemas"]["ClientInfo"] & {
+            /**
+             * Format: password
+             * @description 输入完整登录卡密，首次登录自动激活。
+             * @example <登录卡密>
+             */
+            card: string;
+        };
+        Identity: components["schemas"]["SingleCardIdentity"] | components["schemas"]["AccountIdentity"];
+        PasswordChange: components["schemas"]["AccountIdentity"] & {
+            /**
+             * Format: password
+             * @description 新密码，长度为 8 到 128 字节。
+             * @example <新密码>
+             */
             new_password: string;
         };
         Credentials: {
@@ -2005,106 +2543,454 @@ export interface components {
             password: string;
         };
         Data: {
+            /**
+             * @description 待保存的文本，最大 32 KiB。空字符串会清空数据。
+             * @example dark
+             */
             data: string;
         };
         UserData: {
+            /**
+             * @description 上次保存的自定义文本。
+             * @example dark
+             */
             data: string;
+            /**
+             * @description 当前可用点数。
+             * @example 100
+             */
             points: number;
         };
-        Config: {
-            app_id: string;
-            name: string;
-            status: string;
-            notice: string;
+        /**
+         * @description time 按时间，points 按点数，mixed 时间加点数。
+         * @example mixed
+         * @enum {string}
+         */
+        BillingMode: "time" | "points" | "mixed";
+        /**
+         * @description card 仅卡密，account 仅账号密码，both 两种任选。
+         * @example card
+         * @enum {string}
+         */
+        LoginMode: "card" | "account" | "both";
+        /**
+         * @description calendar 自然时间，online 在线时长，both 两种都支持。优先使用自然时间。
+         * @example both
+         * @enum {string}
+         */
+        TimeCards: "calendar" | "online" | "both";
+        BillingOptions: {
+            login_mode?: components["schemas"]["LoginMode"];
+            billing_mode: components["schemas"]["BillingMode"];
+            time_cards: components["schemas"]["TimeCards"];
+        };
+        BillingImpact: {
+            affected_users: number;
+            affected_sessions: number;
+            affected_cards: number;
+            affected_plans: number;
+            /** @description 重新开放登录方式涉及的用户数 */
+            resumed_users: number;
+            /** @description 恢复该用途的未冻结库存卡数量 */
+            resumed_cards: number;
+            /** @description 将恢复提卡的卡类数量 */
+            resumed_plans: number;
+            users: number;
+            calendar_users: number;
+            online_users: number;
+            point_users: number;
+            /** @description 退出纯点数模式后，正常运营时需补充时间的零点用户数 */
+            need_time: number;
+            active_plans: number;
+            paused_plans: number;
+            unused_cards: number;
+        };
+        /**
+         * @description 按功能设置是否要求独立授权。省略的功能沿用旧版规则，要求独立授权。
+         * @example {
+         *       "report.export": true
+         *     }
+         */
+        CostGrants: {
+            [key: string]: boolean;
+        };
+        /** @description 当前生效的版本及更新策略。 */
+        ReleaseInfo: {
+            /**
+             * @description 当前生效版本，首次发布前为空字符串。
+             * @example 1.2.0
+             */
             version: string;
+            /**
+             * @description 是否强制低版本客户端升级。
+             * @example false
+             */
             force_update: boolean;
+            /**
+             * @description 新版安装包的下载地址。
+             * @example https://example.com/download
+             */
             update_url: string;
-            register: boolean;
-            unbind: boolean;
-            trial_seconds: number;
-            data: string;
-            costs: components["schemas"]["Amounts"];
+            /**
+             * @description 本次更新说明。
+             * @example 新增批量导出
+             */
+            release_notes: string;
         };
-        Registration: {
+        /** @description 发布时填写版本、更新说明和下载链接。发布草稿时另传 draft_id 和 revision。预览回退只需 rollback_id。 */
+        ReleaseInput: {
+            version?: string;
+            /** @default false */
+            force_update: boolean;
+            update_url?: string;
+            release_notes?: string;
+            draft_id?: number;
+            revision?: number;
+            /** @description 预览返回的当前版本记录编号，首次发布为 0 */
+            current_id?: number;
+            rollback_id?: number;
+        };
+        ReleaseRollback: {
+            current_id?: number;
+        };
+        ReleasePreview: {
+            release: components["schemas"]["ReleaseInfo"];
+            current_id: number;
+            current_version: string;
+            /** @description 正在使用低版本的在线用户数，按账号或登录卡去重 */
+            affected_users: number;
+        };
+        ReleaseRecord: components["schemas"]["ReleaseInfo"] & {
             id: number;
+            /** @enum {string} */
+            status: "draft" | "current" | "history";
+            revision: number;
+            author: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            published_at: string | null;
+        };
+        Releases: components["schemas"]["ReleaseRecord"][];
+        /**
+         * @description 当前客户端是否有可用更新。
+         * @example true
+         */
+        UpdateAvailable: boolean;
+        /**
+         * Format: date-time
+         * @description 自然时间的截止时间，未获得自然时间时为 null。
+         * @example 2027-01-31T08:00:00Z
+         */
+        CalendarExpiry: string | null;
+        Config: {
+            login_mode: components["schemas"]["LoginMode"];
+            app_id: components["schemas"]["AppCode"];
+            /**
+             * @description 应用名称。
+             * @example 桌面助手
+             */
+            name: string;
+            /**
+             * @description normal 正常运营，free 免费运营，stopped 停止运营。
+             * @example normal
+             */
+            status: string;
+            /**
+             * @description 应用公告。
+             * @example 欢迎使用桌面助手
+             */
+            notice: string;
+            update_available: components["schemas"]["UpdateAvailable"];
+            billing_mode: components["schemas"]["BillingMode"];
+            time_cards: components["schemas"]["TimeCards"];
+            costs: components["schemas"]["FeatureCosts"];
+            cost_requires_grant: components["schemas"]["CostGrants"];
+            /**
+             * @description 是否允许自助注册。
+             * @example true
+             */
+            register: boolean;
+            /**
+             * @description 是否允许自助解绑。
+             * @example true
+             */
+            unbind: boolean;
+            /**
+             * @description 试用赠送的自然时间秒数。
+             * @example 3600
+             */
+            trial_seconds: number;
+            /**
+             * @description 试用赠送的在线秒数。
+             * @example 0
+             */
+            trial_online_seconds: number;
+            /**
+             * @description 试用赠送的点数。
+             * @example 10
+             */
+            trial_points: number;
+            /**
+             * @description 应用公开配置文本。
+             * @example
+             */
+            data: string;
+        } & components["schemas"]["ReleaseInfo"];
+        Registration: {
+            /**
+             * @description 新用户编号。
+             * @example 42
+             */
+            id: number;
+            /**
+             * @description 注册赠送的点数。
+             * @example 100
+             */
             points: number;
+            /**
+             * @description 注册赠送的自然时间秒数。
+             * @example 86400
+             */
             gift_seconds: number;
+            /**
+             * @description 注册赠送的在线秒数。
+             * @example 0
+             */
+            online_seconds: number;
         };
         Trial: {
+            /**
+             * @description 本次领取的自然时间秒数。
+             * @example 3600
+             */
             seconds: number;
+            /**
+             * @description 本次领取的在线秒数。
+             * @example 0
+             */
+            online_seconds: number;
+            /**
+             * @description 本次领取的点数。
+             * @example 10
+             */
+            points: number;
         };
         Unbind: {
-            points: number;
+            /**
+             * @description 解绑扣除的自然时间秒数。
+             * @example 0
+             */
             seconds: number;
+            /**
+             * @description 解绑扣除的在线秒数。
+             * @example 0
+             */
+            online_seconds: number;
+            /**
+             * @description 解绑扣除的点数。
+             * @example 2
+             */
+            points: number;
         };
         Session: {
-            app_id: string;
+            app_id: components["schemas"]["AppCode"];
+            /**
+             * @description 登录账号或登录卡对应的用户名。
+             * @example demo
+             */
             username: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description 服务器当前时间。
+             * @example 2027-01-01T08:00:00Z
+             */
             server_time: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description 本次许可截止时间，断网时最多使用至此。
+             * @example 2027-01-01T08:03:00Z
+             */
             valid_until: string;
-            features: components["schemas"]["Dates"];
+            /**
+             * @description 两次心跳之间的秒数。
+             * @example 60
+             */
             heartbeat: number;
+            billing_mode: components["schemas"]["BillingMode"];
+            calendar_expires_at: components["schemas"]["CalendarExpiry"];
+            /**
+             * @description 剩余在线秒数，向上取整。请按 valid_until 执行本次许可。
+             * @example 36000
+             */
+            online_seconds: number;
+            /**
+             * @description 可用点数。
+             * @example 100
+             */
             points: number;
-        };
-        Login: {
-            app_id: string;
-            username: string;
-            /** Format: date-time */
-            server_time: string;
-            /** Format: date-time */
-            valid_until: string;
             features: components["schemas"]["Dates"];
-            heartbeat: number;
-            points: number;
+            costs: components["schemas"]["FeatureCosts"];
+            update_available: components["schemas"]["UpdateAvailable"];
+        } & components["schemas"]["ReleaseInfo"];
+        Login: components["schemas"]["Session"] & {
+            /**
+             * @description 会话令牌，后续受保护请求用 Bearer 方式携带。
+             * @example <会话令牌>
+             */
             token: string;
         };
         Feature: {
+            /**
+             * @description 功能标识。
+             * @example report.export
+             */
             code: string;
-            /** Format: date-time */
-            expires_at: string;
+            /**
+             * @description 当前会话是否通过授权校验。
+             * @example true
+             */
             allowed: boolean;
+            /**
+             * Format: date-time
+             * @description 功能授权截止时间。
+             * @example 2027-01-15T08:00:00Z
+             */
+            expires_at: string;
+            /**
+             * @description 每次使用的点数。大于零时需调用 point-debits 扣点。
+             * @example 2
+             */
+            cost: number;
         };
-        CardQuery: {
-            app_id: string;
-            device: string;
-            version: string;
+        CardCode: {
+            /**
+             * Format: password
+             * @description 用户充值卡的完整卡密。
+             * @example <充值卡密>
+             */
             code: string;
         };
+        /** @description 可同时传账号和密码计算续费后的预计余额，省略时按空账号估算。 */
+        CardQuery: {
+            /**
+             * @description 目标账号，与密码一起填写。
+             * @example demo
+             */
+            username?: string;
+            /**
+             * Format: password
+             * @description 目标账号的密码。
+             * @example <用户密码>
+             */
+            password?: string;
+        } & (components["schemas"]["ClientInfo"] & components["schemas"]["CardCode"]);
         CardPreview: {
+            billing_mode: components["schemas"]["BillingMode"];
+            /** @description 本卡发行时的计费方式。 */
+            issued_mode: components["schemas"]["BillingMode"];
+            /**
+             * @description 本卡的在线时长权益，单位为秒。
+             * @example 36000
+             */
+            online_seconds: number;
+            /**
+             * Format: date-time
+             * @description 未用卡现在兑换后的预计自然到期时间。
+             * @example 2027-01-31T08:00:00Z
+             */
+            calendar_expires_at?: string | null;
+            /**
+             * @description 未用卡兑换后的预计剩余在线秒数。
+             * @example 36000
+             */
+            remaining_online_seconds?: number;
+            /**
+             * @description 未用卡兑换后的预计点数余额。
+             * @example 100
+             */
+            points_after?: number;
+            release: components["schemas"]["ReleaseInfo"];
+            update_available: components["schemas"]["UpdateAvailable"];
+            /**
+             * @description 发卡时的卡类名称。
+             * @example 组合卡
+             */
             name: string;
+            /**
+             * @description 卡密尾号。
+             * @example A2B3
+             */
             tail: string;
-            /** @enum {string} */
+            /**
+             * @description new 未使用，used 已核销。
+             * @example new
+             * @enum {string}
+             */
             status: "new" | "used";
-            features: components["schemas"]["Amounts"];
+            /**
+             * @description 本卡各功能的授权秒数。
+             * @example {
+             *       "app.run": 2592000
+             *     }
+             */
+            features: {
+                [key: string]: number;
+            };
+            /**
+             * @description 本卡包含的点数。
+             * @example 100
+             */
             points: number;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description 发卡时间。
+             * @example 2026-12-31T08:00:00Z
+             */
             created_at: string;
         };
-        Redemption: {
-            app_id: string;
-            device: string;
-            version: string;
-            username: string;
-            password: string;
-            code: string;
-        };
+        Redemption: components["schemas"]["AccountIdentity"] & components["schemas"]["CardCode"];
         Credit: {
+            billing_mode: components["schemas"]["BillingMode"];
+            /**
+             * @description 兑换后剩余的在线秒数。
+             * @example 36000
+             */
+            online_seconds: number;
+            calendar_expires_at: components["schemas"]["CalendarExpiry"];
+            release: components["schemas"]["ReleaseInfo"];
+            update_available: components["schemas"]["UpdateAvailable"];
+            /**
+             * @description 兑换后的点数余额。
+             * @example 100
+             */
             points: number;
-            features?: components["schemas"]["Dates"];
+            features: components["schemas"]["Dates"];
         };
         Debit: {
+            /**
+             * @description 应用中已定价的功能标识。
+             * @example report.export
+             */
             feature: string;
         };
         Charged: {
+            /**
+             * @description 扣点后的可用点数。
+             * @example 98
+             */
             points: number;
+            /**
+             * @description 本次实际扣除的点数。
+             * @example 2
+             */
             cost: number;
         };
         Actor: {
             id: number;
             username: string;
             parent_id: number;
+            /** @description issue 允许提卡和交付本人库存，cards 允许作废未用卡，补发还需 issue。card_freeze 冻结与解冻、card_delete 删除、card_void_active 作废已激活登录卡仅允许管理员分配。删除有效卡还需相应作废权限。 */
             permissions: string[];
             scope: string;
             rate_bp: number;
@@ -2144,10 +3030,21 @@ export interface components {
             status: "normal" | "free" | "stopped";
             policy: components["schemas"]["Policy"];
         };
+        /** @description 创建时省略 login_mode 兼容两种登录，编辑时省略则保留原设置。 */
         Policy: {
-            version: string;
-            force_update: boolean;
-            update_url: string;
+            login_mode?: components["schemas"]["LoginMode"];
+            /** @description 兼容旧版创建应用传入的初始版本，后续在版本管理发布 */
+            version?: string;
+            force_update?: boolean;
+            update_url?: string;
+            release_notes?: string;
+            billing_mode: components["schemas"]["BillingMode"];
+            time_cards: components["schemas"]["TimeCards"];
+            cost_requires_grant: components["schemas"]["CostGrants"];
+            unbind_online_seconds: number;
+            gift_online_seconds: number;
+            trial_online_seconds: number;
+            trial_points: number;
             notice: string;
             data: string;
             heartbeat: number;
@@ -2168,6 +3065,8 @@ export interface components {
             costs: components["schemas"]["Amounts"];
         };
         Plan: {
+            billing_mode?: components["schemas"]["BillingMode"];
+            online_seconds: number;
             id?: number;
             app_id: number;
             name: string;
@@ -2181,6 +3080,7 @@ export interface components {
             enabled: boolean;
         };
         NewUser: {
+            online_seconds?: number;
             app_id: number;
             username: string;
             password: string;
@@ -2188,13 +3088,69 @@ export interface components {
             features?: components["schemas"]["Amounts"];
             points?: number;
         };
+        BalanceEvent: {
+            id: number;
+            /** @description 本次增减的点数或秒数，在线时长保留至微秒 */
+            amount: number;
+            /** @description 变动后的点数或剩余秒数 */
+            balance: number;
+            /** Format: date-time */
+            created_at: string;
+            reason: string;
+        };
+        TimeEvent: components["schemas"]["BalanceEvent"] & {
+            /** @enum {string} */
+            kind: "calendar" | "online";
+        };
+        UserDetail: {
+            login_mode?: components["schemas"]["LoginMode"];
+            /** @enum {string|null} */
+            card_status?: "used" | "frozen" | "void" | null;
+            id: number;
+            app_id: number;
+            username: string;
+            /** @enum {string} */
+            kind: "account" | "single";
+            frozen: boolean;
+            owner_id: number | null;
+            note: string;
+            /** Format: date-time */
+            created_at: string;
+            billing_mode: components["schemas"]["BillingMode"];
+            time_cards: components["schemas"]["TimeCards"];
+            /** @enum {string} */
+            access_kind: "long_term" | "expiring" | "expired" | "points_only" | "online_time" | "free";
+            /** Format: date-time */
+            calendar_expires_at: string | null;
+            online_seconds: number;
+            points: number;
+            grants: {
+                feature: string;
+                source: string;
+                /** Format: date-time */
+                expires_at: string;
+                /** Format: date-time */
+                issued_at: string;
+            }[];
+            devices: {
+                device: string;
+                /** Format: date-time */
+                bound_at: string;
+            }[];
+            sessions: components["schemas"]["Record"][];
+            redemptions: components["schemas"]["Record"][];
+            time_history: components["schemas"]["TimeEvent"][];
+            points_history: components["schemas"]["BalanceEvent"][];
+            history: components["schemas"]["Record"][];
+        };
         Command: {
             /** @enum {string} */
-            action: "grant" | "revoke" | "freeze" | "unfreeze" | "kick" | "unbind" | "note" | "reset" | "points" | "transfer";
+            action: "grant" | "revoke" | "freeze" | "unfreeze" | "kick" | "unbind" | "note" | "reset" | "points" | "online_time" | "calendar_time" | "transfer";
             reason: string;
             feature?: string;
             /** Format: date-time */
             expires_at?: string;
+            /** @description points 为增减点数，online_time 和 calendar_time 为增减秒数 */
             amount?: number;
             password?: string;
             agent_id?: number;
@@ -2211,6 +3167,7 @@ export interface components {
         Agent: {
             username: string;
             parent_id: number;
+            /** @description issue 允许提卡和交付本人库存，cards 允许作废未用卡，补发还需 issue。card_freeze 冻结与解冻、card_delete 删除、card_void_active 作废已激活登录卡仅允许管理员分配。删除有效卡还需相应作废权限。 */
             permissions: string[];
             scope: string;
             rate_bp: number;
@@ -2285,14 +3242,28 @@ export interface components {
             batch_id: number;
             quantity: number;
             total: number;
-            /** Format: date-time */
-            download_until: string;
+            /**
+             * Format: date-time
+             * @deprecated
+             * @description 历史批次交付期，新卡在未使用期间可提取
+             */
+            download_until?: string | null;
+        };
+        CardCommand: {
+            reason: string;
+            /** @description 卡密列表返回的版本号 */
+            revision?: number;
+            /** @description 单张操作预览返回的目标版本 */
+            version?: string;
         };
         Void: {
-            reason: string;
-            replace: boolean;
-        };
+            replace?: boolean;
+        } & components["schemas"]["CardCommand"];
         Report: {
+            frozen_cards: number;
+            online_time: number;
+            points_only: number;
+            free: number;
             users: number;
             registrations: number;
             online: number;
@@ -2304,6 +3275,7 @@ export interface components {
             used: number;
             activations: number;
             redemptions: number;
+            /** @description 当前可交付的未使用卡密数量 */
             available: number;
             income: number;
             outgoing: number;
@@ -2315,9 +3287,24 @@ export interface components {
             issued: number;
             used: number;
         };
-        Job: {
-            resource: string;
-            action: string;
+        CardDelivery: {
+            total: number;
+            codes: string[];
+            skipped: components["schemas"]["Amounts"];
+        };
+        CardOperationPreview: {
+            total: number;
+            eligible: number;
+            online: number;
+            activated: number;
+            skipped: components["schemas"]["Amounts"];
+            /** @description 确认时随原筛选条件一起提交 */
+            version: string;
+        };
+        CardSelection: {
+            /** @description 卡密操作预览返回的目标版本，目标变化会返回 SELECTION_CHANGED */
+            version?: string;
+            codes?: string[];
             ids?: number[];
             exclude?: number[];
             /** @description 确认时的目标数量，提交时发生变化会返回冲突 */
@@ -2327,6 +3314,12 @@ export interface components {
             };
             all?: boolean;
         };
+        Job: {
+            resource: string;
+            /** @description 卡密任务支持 freeze、unfreeze、void、delete、replace、export */
+            action: string;
+            reason?: string;
+        } & components["schemas"]["CardSelection"];
         JobID: {
             id: number;
             total: number;
@@ -2337,8 +3330,71 @@ export interface components {
         };
     };
     responses: {
-        /** @description 请求被拒或处理失败，响应头 X-Request-ID 可用于定位请求 */
+        /** @description 失败时读取 JSON 中的 code 和 message，响应头 X-Request-ID 可用于定位请求。 */
         Error: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description NOT_FOUND 表示应用不存在，请检查应用编号。 */
+        AppNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description INVALID_CREDENTIALS 表示账号、密码或卡密有误。 */
+        InvalidCredentials: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description SESSION_REVOKED 表示令牌缺失或会话已失效，请重新登录。 */
+        SessionExpired: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description REQUEST_CONFLICT 表示同一请求编号对应了不同的参数。 */
+        RequestConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description FEATURE_DENIED 表示功能授权或计费条件未满足。 */
+        FeatureDenied: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description CARD_INVALID 表示卡密、卡的用途或所属应用有误。 */
+        InvalidCard: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description CARD_VOID 表示卡密已作废，CARD_FROZEN 表示已冻结，LOGIN_MODE_DISABLED 表示该应用已暂停账号充值。 */
+        CardVoid: {
             headers: {
                 [name: string]: unknown;
             };
@@ -2348,7 +3404,10 @@ export interface components {
         };
     };
     parameters: {
+        AppID: number;
+        ReleaseID: number;
         Csrf: string;
+        /** @description 8 到 100 位请求编号，允许字母、数字、点、下划线和连字符。同一笔重试沿用原编号，新业务换新编号。 */
         Idempotency: string;
     };
     requestBodies: never;
@@ -2356,4 +3415,486 @@ export interface components {
     pathItems: never;
 }
 export type $defs = Record<string, never>;
-export type operations = Record<string, never>;
+export interface operations {
+    config: {
+        parameters: {
+            query?: {
+                version?: components["schemas"]["ClientVersion"];
+            };
+            header?: never;
+            path: {
+                app_id: components["schemas"]["AppCode"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Config"];
+                };
+            };
+            404: components["responses"]["AppNotFound"];
+            default: components["responses"]["Error"];
+        };
+    };
+    register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountIdentity"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Registration"];
+                };
+            };
+            /** @description REGISTRATION_CLOSED 表示注册已关闭，REGISTRATION_LIMIT 表示设备注册次数已达上限。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description CONFLICT 表示账号已存在。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    trial: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountIdentity"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trial"];
+                };
+            };
+            401: components["responses"]["InvalidCredentials"];
+            /** @description TRIAL_DISABLED 表示当前应用或账号无法试用。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description TRIAL_UNAVAILABLE 表示已有使用时间或仍在试用间隔内。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    unbind: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 8 到 100 位请求编号，允许字母、数字、点、下划线和连字符。同一笔重试沿用原编号，新业务换新编号。 */
+                "Idempotency-Key": components["parameters"]["Idempotency"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Identity"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Unbind"];
+                };
+            };
+            401: components["responses"]["InvalidCredentials"];
+            /** @description UNBIND_DISABLED 表示应用已关闭自助解绑。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: components["responses"]["RequestConflict"];
+            default: components["responses"]["Error"];
+        };
+    };
+    password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordChange"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OK"];
+                };
+            };
+            /** @description PASSWORD_INVALID 表示新密码长度或格式有误。 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["InvalidCredentials"];
+            default: components["responses"]["Error"];
+        };
+    };
+    login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Identity"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Login"];
+                };
+            };
+            401: components["responses"]["InvalidCredentials"];
+            /** @description LOGIN_MODE_DISABLED 登录方式已停用，CARD_FROZEN 卡密冻结，CARD_VOID 卡密作废，LICENSE_EXPIRED 授权到期，DEVICE_LIMIT 设备已满，UPGRADE_REQUIRED 需升级客户端。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description SESSION_LIMIT 表示已达到在线会话上限。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    heartbeat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            401: components["responses"]["SessionExpired"];
+            /** @description UPGRADE_REQUIRED 表示需升级客户端，LICENSE_EXPIRED 表示启动授权到期。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OK"];
+                };
+            };
+            401: components["responses"]["SessionExpired"];
+            default: components["responses"]["Error"];
+        };
+    };
+    feature: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Feature"];
+                };
+            };
+            401: components["responses"]["SessionExpired"];
+            403: components["responses"]["FeatureDenied"];
+            /** @description POINTS_INSUFFICIENT 表示可用点数不足。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    readData: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserData"];
+                };
+            };
+            401: components["responses"]["SessionExpired"];
+            default: components["responses"]["Error"];
+        };
+    };
+    saveData: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Data"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OK"];
+                };
+            };
+            /** @description INVALID_ARGUMENT 表示数据格式有误或超过 32 KiB。 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["SessionExpired"];
+            default: components["responses"]["Error"];
+        };
+    };
+    preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CardQuery"];
+            };
+        };
+        responses: {
+            /** @description 仅查询卡密，已作废的卡返回 CARD_VOID */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardPreview"];
+                };
+            };
+            400: components["responses"]["InvalidCard"];
+            403: components["responses"]["CardVoid"];
+            default: components["responses"]["Error"];
+        };
+    };
+    redeem: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 8 到 100 位请求编号，允许字母、数字、点、下划线和连字符。同一笔重试沿用原编号，新业务换新编号。 */
+                "Idempotency-Key": components["parameters"]["Idempotency"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Redemption"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Credit"];
+                };
+            };
+            400: components["responses"]["InvalidCard"];
+            401: components["responses"]["InvalidCredentials"];
+            403: components["responses"]["CardVoid"];
+            /** @description CARD_USED 表示已核销，REQUEST_CONFLICT 表示同一请求编号对应了另一张卡。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    debit: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 8 到 100 位请求编号，允许字母、数字、点、下划线和连字符。同一笔重试沿用原编号，新业务换新编号。 */
+                "Idempotency-Key": components["parameters"]["Idempotency"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Debit"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Charged"];
+                };
+            };
+            401: components["responses"]["SessionExpired"];
+            403: components["responses"]["FeatureDenied"];
+            /** @description POINTS_INSUFFICIENT 表示可用点数不足，REQUEST_CONFLICT 表示请求编号已用于其他参数。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+}

@@ -20,7 +20,8 @@ WHERE id=sqlc.arg(id) AND balance+sqlc.arg(delta)::bigint>=0
 RETURNING balance;
 
 -- name: ChangePoints :one
-UPDATE subjects SET points=points+sqlc.arg(delta)::bigint
+UPDATE subjects SET points=points+sqlc.arg(delta)::bigint,
+    pass_points=greatest(0,pass_points+least(0,sqlc.arg(delta)::bigint))
 WHERE id=sqlc.arg(id) AND points+sqlc.arg(delta)::bigint>=0
 RETURNING points;
 
@@ -37,7 +38,8 @@ INSERT INTO audit(operator_id,app_id,subject_id,action,target,details,ip,request
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8);
 
 -- name: SettleCard :execrows
-UPDATE cards SET status='used' WHERE id=$1 AND status='new';
+UPDATE cards SET status='used', delivery=NULL, revision=revision+1
+WHERE id=$1 AND status='new' AND NOT frozen;
 
 -- name: IsDenied :one
 SELECT EXISTS(SELECT 1 FROM denylist WHERE app_id=sqlc.arg(app_id)

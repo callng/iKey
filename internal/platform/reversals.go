@@ -61,7 +61,8 @@ func reverseOrder(r *request) (any, error) {
 		}
 		// Recheck "new" under the update locks. A concurrent redemption wins or
 		// loses atomically, and a partial cancellation always rolls back.
-		tag, err := r.tx.Exec(r, "UPDATE cards SET status='void',void_reason=$1 WHERE batch_id=$2 AND status='new'", in.Reason, id)
+		tag, err := r.tx.Exec(r, `UPDATE cards SET status='void',void_reason=$1,frozen=false,
+            delivery=NULL,revision=revision+1 WHERE batch_id=$2 AND status='new'`, in.Reason, id)
 		if err != nil {
 			return nil, err
 		}

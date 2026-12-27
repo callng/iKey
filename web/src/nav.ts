@@ -28,9 +28,9 @@ export const sections = [
     name: '卡密与渠道',
     links: [
       { key: 'plans', name: '卡类配置', icon: Layers, access: 'issue' },
-      { key: 'cards', name: '卡密管理', icon: Tickets, access: 'issue' },
+      { key: 'cards', name: '卡密管理', icon: Tickets, access: 'card_access' },
       { key: 'batches', name: '提卡批次', icon: PackageCheck, access: 'issue' },
-      { key: 'redemptions', name: '核销记录', icon: ScanLine, access: 'issue' },
+      { key: 'redemptions', name: '激活与核销', icon: ScanLine, access: 'issue' },
       { key: 'agents', name: '代理管理', icon: Network, access: 'agents' },
       { key: 'ledger', name: '钱包流水', icon: Wallet, access: 'login' },
     ],

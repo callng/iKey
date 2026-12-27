@@ -113,6 +113,11 @@ func run(args []string) error {
 	if err = store.Migrate(ctx, pool); err != nil {
 		return err
 	}
+	if args[0] == "migrate" || args[0] == "serve" {
+		if err := platform.MigrateDeliveries(ctx, pool, cfg.DeliveryKey); err != nil {
+			return fmt.Errorf("迁移卡密交付文件: %w", err)
+		}
+	}
 	switch args[0] {
 	case "migrate":
 		return nil

@@ -3,36 +3,39 @@ package platform
 import (
 	"net/netip"
 	"regexp"
-	"strings"
 	"time"
-
-	"golang.org/x/mod/semver"
 
 	"ikey/internal/store"
 )
 
 type Policy struct {
-	Version       string           `json:"version"`
-	Force         bool             `json:"force_update"`
-	URL           string           `json:"update_url"`
-	Notice        string           `json:"notice"`
-	Data          string           `json:"data"`
-	Heart         int              `json:"heartbeat"`
-	Lease         int              `json:"lease"`
-	Sessions      int              `json:"sessions"`
-	Replace       bool             `json:"replace"`
-	Devices       int              `json:"devices"`
-	Unbind        bool             `json:"unbind"`
-	UnbindPoints  int64            `json:"unbind_points"`
-	UnbindSeconds int64            `json:"unbind_seconds"`
-	Register      bool             `json:"register"`
-	RegLimit      int              `json:"reg_limit"`
-	RegHours      int              `json:"reg_hours"`
-	GiftSeconds   int64            `json:"gift_seconds"`
-	GiftPoints    int64            `json:"gift_points"`
-	TrialSeconds  int64            `json:"trial_seconds"`
-	TrialHours    int              `json:"trial_hours"`
-	Costs         map[string]int64 `json:"costs"`
+	ReleaseInfo
+	LoginMode           string           `json:"login_mode"`
+	Billing             string           `json:"billing_mode"`
+	TimeCards           string           `json:"time_cards"`
+	Notice              string           `json:"notice"`
+	Data                string           `json:"data"`
+	Heart               int              `json:"heartbeat"`
+	Lease               int              `json:"lease"`
+	Sessions            int              `json:"sessions"`
+	Replace             bool             `json:"replace"`
+	Devices             int              `json:"devices"`
+	Unbind              bool             `json:"unbind"`
+	UnbindPoints        int64            `json:"unbind_points"`
+	UnbindSeconds       int64            `json:"unbind_seconds"`
+	UnbindOnlineSeconds int64            `json:"unbind_online_seconds"`
+	Register            bool             `json:"register"`
+	RegLimit            int              `json:"reg_limit"`
+	RegHours            int              `json:"reg_hours"`
+	GiftSeconds         int64            `json:"gift_seconds"`
+	GiftOnlineSeconds   int64            `json:"gift_online_seconds"`
+	GiftPoints          int64            `json:"gift_points"`
+	TrialSeconds        int64            `json:"trial_seconds"`
+	TrialOnlineSeconds  int64            `json:"trial_online_seconds"`
+	TrialPoints         int64            `json:"trial_points"`
+	TrialHours          int              `json:"trial_hours"`
+	Costs               map[string]int64 `json:"costs"`
+	CostRequiresGrant   map[string]bool  `json:"cost_requires_grant"`
 }
 
 type App struct {
@@ -44,7 +47,11 @@ type App struct {
 }
 
 func defaultPolicy() Policy {
-	return Policy{Version: "1.0.0", Heart: 60, Lease: 180, Sessions: 1, Replace: true, Unbind: true, RegLimit: 3, RegHours: 24, TrialHours: 24, Costs: map[string]int64{}}
+	return Policy{
+		LoginMode: "both", Billing: "mixed", TimeCards: "both", Heart: 60, Lease: 180, Sessions: 1,
+		Replace: true, Unbind: true, RegLimit: 3, RegHours: 24, TrialHours: 24,
+		Costs: map[string]int64{}, CostRequiresGrant: map[string]bool{},
+	}
 }
 
 var (
@@ -67,10 +74,8 @@ func validFeatures(values map[string]int64) bool {
 	return true
 }
 
-func version(v string) string { return "v" + strings.TrimPrefix(v, "v") }
 func (p Policy) valid() bool {
-	return semver.IsValid(version(p.Version)) && len(p.Version) < 80 && len(p.Notice) <= 10000 && len(p.Data) <= 32000 &&
-		(p.URL == "" || strings.HasPrefix(p.URL, "https://") || strings.HasPrefix(p.URL, "http://")) &&
+	return p.validLoginMode() && p.validBilling() && len(p.Notice) <= 10000 && len(p.Data) <= 32000 &&
 		p.Heart >= 5 && p.Heart <= 3600 && p.Lease >= p.Heart*2 && p.Lease <= 86400 && p.Sessions > 0 && p.Sessions <= 100 &&
 		p.Devices >= 0 && p.Devices <= 100 && p.RegLimit >= 0 && p.RegLimit <= 1000 && p.RegHours > 0 && p.RegHours <= 87600 &&
 		p.UnbindPoints >= 0 && p.UnbindPoints <= maxAmount && p.UnbindSeconds >= 0 && p.UnbindSeconds <= maxSeconds &&
@@ -78,39 +83,124 @@ func (p Policy) valid() bool {
 		p.TrialSeconds >= 0 && p.TrialSeconds <= maxSeconds && p.TrialHours >= 1 && p.TrialHours <= 87600 && validFeatures(p.Costs)
 }
 
+func (p Policy) validLoginMode() bool {
+	return p.LoginMode == "both" || p.LoginMode == "card" || p.LoginMode == "account"
+}
+
+// Keep the same mapping as login_allowed in the inventory queries.
+func (p Policy) checkLogin(kind string) error {
+	switch kind {
+	case "single":
+		if p.LoginMode != "card" && p.LoginMode != "both" {
+			return denied("LOGIN_MODE_DISABLED", "该应用仅允许账号密码登录")
+		}
+	case "account", "recharge":
+		if p.LoginMode != "account" && p.LoginMode != "both" {
+			return denied("LOGIN_MODE_DISABLED", "该应用仅允许卡密登录，请使用登录卡")
+		}
+	case "wallet":
+	default:
+		return invalid("登录方式无效")
+	}
+	return nil
+}
+
 func saveApp(r *request) (any, error) {
 	app := App{Status: "normal", Policy: defaultPolicy()}
+	creating := r.web.Request.Method == "POST"
+	if !creating {
+		// Omitted optional billing fields from older consoles keep their current value.
+		app.Policy.LoginMode, app.Policy.Billing, app.Policy.TimeCards = "", "", ""
+		app.Policy.Costs = nil
+		app.Policy.CostRequiresGrant = nil
+	}
 	if err := r.bind(&app); err != nil {
 		return nil, err
+	}
+	var previous Policy
+	var previousStatus string
+	if !creating {
+		app.ID = r.target()
+		if err := r.tx.QueryRow(r, "SELECT policy,status FROM apps WHERE id=$1 AND code=$2 FOR UPDATE", app.ID, app.Code).Scan(&previous, &previousStatus); err != nil {
+			return nil, err
+		}
+		app.Policy.ReleaseInfo = previous.ReleaseInfo
+		if app.Policy.LoginMode == "" {
+			app.Policy.LoginMode = previous.LoginMode
+		}
+		if app.Policy.Billing == "" {
+			app.Policy.Billing = previous.Billing
+			app.Policy.GiftOnlineSeconds = previous.GiftOnlineSeconds
+			app.Policy.TrialOnlineSeconds = previous.TrialOnlineSeconds
+			app.Policy.TrialPoints = previous.TrialPoints
+			app.Policy.UnbindOnlineSeconds = previous.UnbindOnlineSeconds
+		}
+		if app.Policy.TimeCards == "" {
+			app.Policy.TimeCards = previous.TimeCards
+		}
+		if app.Policy.Costs == nil {
+			app.Policy.Costs = previous.Costs
+		}
+		if app.Policy.Billing == "time" {
+			// Previously sold point balances can still spend at the original rates.
+			app.Policy.Costs = previous.Costs
+			app.Policy.CostRequiresGrant = previous.CostRequiresGrant
+		}
+	} else {
+		if app.Policy.ReleaseInfo != (ReleaseInfo{}) && !app.Policy.ReleaseInfo.valid() {
+			return nil, invalid("请检查初始版本和下载地址")
+		}
+		if app.Policy.Billing == "time" && len(app.Policy.Costs) > 0 {
+			return nil, invalid("按时间计费的应用请使用时间权益，需要扣点时选择时间＋点数")
+		}
 	}
 	if app.Policy.Costs == nil {
 		app.Policy.Costs = map[string]int64{}
 	}
+	if app.Policy.CostRequiresGrant == nil {
+		app.Policy.CostRequiresGrant = map[string]bool{}
+		for code, required := range previous.CostRequiresGrant {
+			if _, ok := app.Policy.Costs[code]; ok {
+				app.Policy.CostRequiresGrant[code] = required
+			}
+		}
+	}
+	if !app.Policy.validLoginMode() {
+		return nil, invalid("请选择有效的登录方式")
+	}
 	if !validName(app.Name) || !codeRE.MatchString(app.Code) || !app.Policy.valid() {
-		return nil, invalid("检查名称、应用编号、版本及策略，许可时长至少为心跳间隔的两倍")
+		return nil, invalid("请检查名称、应用编号、计费与赠送规则，许可时长至少为心跳间隔的两倍")
 	}
 	if app.Status != "normal" && app.Status != "free" && app.Status != "stopped" {
 		return nil, invalid("运营状态有误")
 	}
 	var err error
-	if r.web.Request.Method == "POST" {
+	if creating {
 		err = r.tx.QueryRow(r, "INSERT INTO apps(code,name,status,policy) VALUES($1,$2,$3,$4) RETURNING id", app.Code, app.Name, app.Status, app.Policy).Scan(&app.ID)
+		// Existing v1 callers can supply an initial version when opening an app.
+		if err == nil && app.Policy.Version != "" {
+			id, saveErr := r.storeRelease(app.ID, releaseInput{ReleaseInfo: app.Policy.ReleaseInfo}, true)
+			if saveErr != nil {
+				return nil, saveErr
+			}
+			err = r.activateRelease(app.ID, id, app.Policy.ReleaseInfo)
+		}
 	} else {
-		app.ID = r.target()
-		var previous Policy
-		err = r.tx.QueryRow(r, "SELECT policy FROM apps WHERE id=$1 AND code=$2 FOR UPDATE", app.ID, app.Code).Scan(&previous)
-		if err != nil {
+		if err = r.changeBilling(app, previous, previousStatus); err != nil {
 			return nil, err
 		}
 		_, err = r.tx.Exec(r, "UPDATE apps SET name=$1,status=$2,policy=$3 WHERE id=$4", app.Name, app.Status, app.Policy, app.ID)
 		if err == nil {
 			err = r.applySessionLimits(app, previous)
 		}
+		if err == nil && !previous.metersTime(previousStatus) && app.Policy.metersTime(app.Status) {
+			err = r.capLeases(0, app.ID)
+		}
 	}
 	if err != nil {
 		return nil, err
 	}
-	return app, r.log("app.save", app.ID, app.ID, 0, app.Name+" · "+app.Status)
+	return app, r.log("app.save", app.ID, app.ID, 0, app.Name+" · "+app.Status+" · "+app.Policy.LoginMode)
 }
 
 // Login and heartbeat hold a shared lock on the application. Apply tighter
@@ -154,9 +244,21 @@ func config(r *request) (any, error) {
 		return nil, err
 	}
 	p := a.Policy
+	if p.LoginMode == "card" {
+		p.Register = false
+		p.TrialSeconds, p.TrialOnlineSeconds, p.TrialPoints = 0, 0, 0
+	}
+	if p.Billing == "time" {
+		p.Costs = p.featureCosts(0)
+		p.CostRequiresGrant = map[string]bool{}
+	}
 	return object{"app_id": a.Code, "name": a.Name, "status": a.Status, "notice": p.Notice,
-		"version": p.Version, "force_update": p.Force, "update_url": p.URL, "register": p.Register, "unbind": p.Unbind,
-		"trial_seconds": p.TrialSeconds, "data": p.Data, "costs": p.Costs}, nil
+		"login_mode": p.LoginMode,
+		"version":    p.Version, "force_update": p.Force, "update_url": p.URL, "register": p.Register, "unbind": p.Unbind,
+		"release_notes": p.Notes, "update_available": p.newerThan(r.web.Query("version")),
+		"billing_mode": p.Billing, "time_cards": p.TimeCards, "cost_requires_grant": p.CostRequiresGrant,
+		"trial_seconds": p.TrialSeconds, "trial_online_seconds": p.TrialOnlineSeconds, "trial_points": p.TrialPoints,
+		"data": p.Data, "costs": p.Costs}, nil
 }
 
 func (r *request) allowed(a App, device, v string) error {
@@ -166,7 +268,7 @@ func (r *request) allowed(a App, device, v string) error {
 	if !nonempty(device, 200) {
 		return invalid("请提供设备标识")
 	}
-	if a.Policy.Force && (!semver.IsValid(version(v)) || semver.Compare(version(v), version(a.Policy.Version)) < 0) {
+	if a.Policy.Force && a.Policy.newerThan(v) {
 		return denied("UPGRADE_REQUIRED", "需要更新应用版本")
 	}
 	blocked, err := r.q.IsDenied(r, store.IsDeniedParams{AppID: a.ID, Device: device, Ip: r.ip})

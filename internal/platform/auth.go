@@ -17,6 +17,7 @@ import (
 const sessionCookie = "ikey_console"
 
 var agentPermissions = []string{"issue", "cards", "users", "grants", "freeze", "unbind", "kick", "agents", "funds", "reports", "audit"}
+var adminAssignedPermissions = []string{"card_freeze", "card_delete", "card_void_active"}
 
 type operator struct {
 	store.GetOperatorRow
@@ -25,6 +26,9 @@ type operator struct {
 }
 
 func (a operator) can(permission string) bool {
+	if permission == "card_access" {
+		return a.can("issue") || a.can("cards") || a.can("card_freeze") || a.can("card_delete") || a.can("card_void_active")
+	}
 	return a.Admin || permission == "login" || slices.Contains(a.Permissions, permission)
 }
 

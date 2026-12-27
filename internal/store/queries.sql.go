@@ -58,7 +58,8 @@ func (q *Queries) ChangeBalance(ctx context.Context, arg ChangeBalanceParams) (i
 }
 
 const changePoints = `-- name: ChangePoints :one
-UPDATE subjects SET points=points+$1::bigint
+UPDATE subjects SET points=points+$1::bigint,
+    pass_points=greatest(0,pass_points+least(0,$1::bigint))
 WHERE id=$2 AND points+$1::bigint>=0
 RETURNING points
 `
@@ -209,7 +210,8 @@ func (q *Queries) RevokeSessions(ctx context.Context, subjectID int64) error {
 }
 
 const settleCard = `-- name: SettleCard :execrows
-UPDATE cards SET status='used' WHERE id=$1 AND status='new'
+UPDATE cards SET status='used', delivery=NULL, revision=revision+1
+WHERE id=$1 AND status='new' AND NOT frozen
 `
 
 func (q *Queries) SettleCard(ctx context.Context, id int64) (int64, error) {

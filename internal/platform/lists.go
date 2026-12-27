@@ -49,6 +49,13 @@ func intParam(raw string, fallback int64) (int64, error) {
 }
 
 const online = `EXISTS(SELECT FROM sessions active WHERE active.subject_id=u.id AND active.revoked_at IS NULL AND active.valid_until>now())`
+
+// Only expose the benefits recorded at issue, including for pre-upgrade batches.
+const snapshotBenefits = `,b.snapshot->'features' AS features,
+    coalesce((b.snapshot->>'online_seconds')::bigint,0) AS online_seconds,
+    coalesce((b.snapshot->>'points')::bigint,0) AS points,
+    coalesce((b.snapshot->>'wallet_value')::bigint,0) AS wallet_value,
+    CASE WHEN b.app_id IS NOT NULL THEN coalesce(b.snapshot->>'billing_mode','mixed') END AS billing_mode`
 const agentCols = `o.id,o.username,o.parent_id,o.disabled,o.balance,o.scope,o.permissions,o.rate_bp,o.note,o.created_at,o.share_margin,o.opening_fee,o.opening_bonus,o.transfer_bp,o.child_rate_bp,
  (SELECT username FROM operators WHERE id=o.parent_id) AS parent_name,
  ARRAY(SELECT app_id FROM agent_apps WHERE agent_id=o.id) AS apps,
@@ -60,9 +67,11 @@ func (r *request) relation(resource string) (relation, error) {
 	switch resource {
 	case "apps":
 		permission = "login"
-		q.columns = "a.id,a.code,a.name,a.status,a.created_at"
+		q.columns = "a.id,a.code,a.name,a.status,a.created_at,a.policy->>'billing_mode' AS billing_mode,a.policy->>'time_cards' AS time_cards,a.policy->>'login_mode' AS login_mode"
 		if r.actor.Admin {
-			q.columns += ",a.policy"
+			q.columns += `,a.policy,a.current_release_id,a.release_changed_at,
+				(SELECT count(DISTINCT s.subject_id) FROM sessions s WHERE s.app_id=a.id
+                 AND s.revoked_at IS NULL AND s.valid_until>now()) AS online`
 		}
 		q.from = "apps a"
 		q.id, q.date, q.app, q.search, q.status = "a.id", "a.created_at", "a.id", "a.name||' '||a.code", "a.status"
@@ -70,14 +79,15 @@ func (r *request) relation(resource string) (relation, error) {
 	case "plans":
 		permission = "issue"
 		q.columns = `p.id,coalesce(p.app_id,0) AS app_id,a.name AS app_name,p.name,p.kind,p.prefix,p.features,p.points,
-   p.price,p.wallet_value,p.enabled,p.updated_at`
+   p.price,p.wallet_value,p.enabled,p.updated_at,p.online_seconds,a.policy->>'billing_mode' AS billing_mode,
+   login_allowed(a.policy,p.kind) AS login_allowed`
 		q.from = "plans p LEFT JOIN apps a ON a.id=p.app_id"
 		q.id, q.date, q.app, q.search, q.status = "p.id", "p.updated_at", "p.app_id", "p.name", "p.kind"
 		if !r.actor.Admin {
 			actor := q.param(r.actor.ID)
 			parent := q.param(r.actor.ParentID)
 			q.from += " LEFT JOIN agent_prices ap ON ap.plan_id=p.id AND ap.agent_id=" + actor
-			q.filter("p.enabled AND NOT coalesce(ap.disabled,false)")
+			q.filter("p.enabled AND login_allowed(a.policy,p.kind) AND NOT coalesce(ap.disabled,false)")
 			q.filter("NOT EXISTS(SELECT FROM agent_prices up WHERE up.plan_id=p.id AND up.agent_id=" + parent + " AND up.disabled)")
 			q.columns += ",coalesce(ap.price,greatest(1,(p.price*(SELECT rate_bp FROM operators WHERE id=" + actor + ")+5000)/10000)) AS cost"
 		}
@@ -85,10 +95,13 @@ func (r *request) relation(resource string) (relation, error) {
 	case "users":
 		permission = "users"
 		q.columns = `u.id,u.app_id,a.name AS app_name,u.username,u.kind,u.owner_id,o.username AS owner,u.frozen,u.points,u.note,
-   u.created_at,g.expires_at,` + online + ` AS online,
+   u.created_at,g.expires_at,g.billing_mode,g.access_kind,(g.remaining_us+999999)/1000000 AS online_seconds,` + online + ` AS online,
+   login_allowed(a.policy,u.kind) AS login_allowed,
+   CASE WHEN u.kind='single' THEN (SELECT CASE WHEN c.revoked THEN 'void' WHEN c.frozen THEN 'frozen' ELSE 'used' END
+    FROM redemptions d JOIN cards c ON c.id=d.card_id WHERE d.subject_id=u.id) END AS card_status,
    ARRAY(SELECT device FROM devices WHERE subject_id=u.id) AS devices`
 		q.from = `subjects u JOIN apps a ON u.app_id=a.id LEFT JOIN operators o ON o.id=u.owner_id
-    LEFT JOIN grants g ON g.subject_id=u.id AND g.feature='app.run'`
+    JOIN subject_access g ON g.subject_id=u.id`
 		q.id, q.date, q.app, q.owner, q.search = "u.id", "u.created_at", "u.app_id", "u.owner_id", "u.username||' '||u.note"
 		q.sort["expires_at"], q.sort["points"], q.sort["username"] = "g.expires_at", "u.points", "u.username"
 	case "sessions":
@@ -120,25 +133,52 @@ func (r *request) relation(resource string) (relation, error) {
 		q.columns = `b.id,b.issuer_id,o.username AS issuer,b.app_id,a.name AS app_name,b.snapshot->>'name' AS name,b.snapshot->>'kind' AS kind,
    b.quantity,b.unit_price,b.total,b.note,b.created_at,b.download_until,b.reversed_at,
    (SELECT count(*) FROM cards c WHERE c.batch_id=b.id AND c.status='used') AS used,
-   (SELECT count(*) FROM cards c WHERE c.batch_id=b.id AND c.status='void') AS void_count`
+   (SELECT count(*) FROM cards c WHERE c.batch_id=b.id AND (c.status='void' OR c.revoked)) AS void_count,
+   (SELECT count(*) FROM cards c WHERE c.batch_id=b.id AND c.frozen) AS frozen_count,
+   (SELECT count(*) FROM cards c WHERE c.batch_id=b.id AND c.deleted_at IS NOT NULL) AS deleted_count,
+   (SELECT count(*) FROM cards c WHERE c.batch_id=b.id AND c.status='new' AND NOT c.frozen
+     AND c.delivery IS NOT NULL AND login_allowed(a.policy,b.snapshot->>'kind')) AS deliverable` + snapshotBenefits
 		q.from = "batches b JOIN operators o ON o.id=b.issuer_id LEFT JOIN apps a ON a.id=b.app_id"
 		q.id, q.date, q.app, q.owner, q.search, q.status = "b.id", "b.created_at", "b.app_id", "b.issuer_id", "b.note||' '||(b.snapshot->>'name')||' '||o.username", "b.snapshot->>'kind'"
 		q.sort["total"] = "b.total"
 	case "cards", "redemptions":
 		permission = "issue"
-		q.columns = `c.id,c.batch_id,c.tail,c.status,c.created_at,c.replaced_from,c.void_reason,b.issuer_id,o.username AS issuer,
-    b.snapshot->>'name' AS name,b.snapshot->>'kind' AS kind,b.app_id,a.name AS app_name,b.unit_price,d.created_at AS used_at`
+		q.columns = `c.id,c.batch_id,c.tail,` + cardStatus + ` AS status,c.frozen,c.deleted_at,c.revision,
+    c.created_at,c.replaced_from,c.void_reason,b.issuer_id,o.username AS issuer,
+    b.snapshot->>'name' AS name,b.snapshot->>'kind' AS kind,b.app_id,a.name AS app_name,b.unit_price,d.created_at AS used_at` + snapshotBenefits
 		q.from = `cards c JOIN batches b ON b.id=c.batch_id JOIN operators o ON o.id=b.issuer_id
    LEFT JOIN apps a ON a.id=b.app_id LEFT JOIN redemptions d ON d.card_id=c.id`
-		if r.actor.Admin {
-			q.columns += ",coalesce(u.username,w.username) AS recipient,d.subject_id"
-			q.from += " LEFT JOIN subjects u ON u.id=d.subject_id LEFT JOIN operators w ON w.id=d.agent_id"
-		}
-		q.id, q.date, q.app, q.owner, q.search, q.status = "c.id", "c.created_at", "b.app_id", "b.issuer_id", "c.tail||' '||(b.snapshot->>'name')||' '||o.username", "c.status"
+		q.id, q.date, q.app, q.owner, q.search, q.status = "c.id", "c.created_at", "b.app_id", "b.issuer_id", "c.tail||' '||(b.snapshot->>'name')||' '||o.username||' '||b.note", cardStatus
 		if resource == "redemptions" {
+			if r.actor.Admin {
+				q.columns += ",coalesce(u.username,w.username) AS recipient,d.subject_id"
+				q.from += " LEFT JOIN subjects u ON u.id=d.subject_id LEFT JOIN operators w ON w.id=d.agent_id"
+			}
 			q.filter("c.status='used'")
 			q.date = "d.created_at"
 			q.status = "b.snapshot->>'kind'"
+		} else {
+			permission = "card_access"
+			q.from += ` LEFT JOIN subjects u ON u.id=d.subject_id AND u.kind='single'
+			    LEFT JOIN subject_access g ON g.subject_id=u.id LEFT JOIN operators taker ON taker.id=c.taken_by`
+			visible := "true"
+			delivery := "true"
+			if !r.actor.Admin {
+				owners := q.param(r.actor.Visible)
+				q.filter(q.owner + "=ANY(" + owners + ")")
+				visible = "coalesce(u.owner_id=ANY(" + owners + "),false)"
+				delivery = "(b.issuer_id=" + strconv.FormatInt(r.actor.ID, 10) + " AND " + strconv.FormatBool(r.actor.can("issue")) + ")"
+			}
+			q.columns += `,b.plan_id,c.taken_at,taker.username AS taken_by,c.delivery IS NOT NULL AS has_delivery,
+			    ` + cardAllowed + ` AS login_allowed,` + delivery + ` AS delivery_access,
+			    (u.id IS NULL OR ` + visible + `) AS in_scope,
+			    CASE WHEN ` + visible + ` THEN g.expires_at END AS expires_at,
+			    CASE WHEN ` + visible + ` THEN g.access_kind END AS access_kind,
+			    CASE WHEN ` + visible + ` THEN (g.remaining_us+999999)/1000000 END AS remaining_online_seconds`
+			if r.actor.can("users") {
+				q.columns += ",CASE WHEN " + visible + " THEN u.id END AS subject_id"
+			}
+			q.sort["used_at"], q.sort["taken_at"] = "d.created_at", "c.taken_at"
 		}
 	case "audit":
 		permission = "audit"
@@ -169,7 +209,7 @@ func (r *request) relation(resource string) (relation, error) {
 		if q.app != "" {
 			q.filter(q.app + "=ANY(" + q.param(r.actor.Apps) + ")")
 		}
-		if q.owner != "" {
+		if q.owner != "" && resource != "cards" {
 			q.filter(q.owner + "=ANY(" + q.param(r.actor.Visible) + ")")
 		}
 	}
@@ -205,8 +245,43 @@ func (r *request) selectRows(resource string, values url.Values) (relation, erro
 	case "cards", "redemptions":
 		ids["batch_id"] = "c.batch_id"
 		ids["plan_id"] = "b.plan_id"
+		if resource == "cards" {
+			if values.Get("deleted") == "1" {
+				q.filter("c.deleted_at IS NOT NULL")
+			} else {
+				q.filter("c.deleted_at IS NULL")
+			}
+			switch values.Get("frozen") {
+			case "1":
+				q.filter("c.frozen")
+			case "0":
+				q.filter("NOT c.frozen")
+			case "":
+			default:
+				return q, invalid("冻结状态无效")
+			}
+			switch values.Get("taken") {
+			case "new":
+				q.filter("c.taken_at IS NULL AND c.status='new'")
+			case "taken":
+				q.filter("c.taken_at IS NOT NULL")
+			case "missing":
+				q.filter("c.delivery IS NULL AND c.status='new'")
+			case "available":
+				q.filter("c.status='new' AND NOT c.frozen AND c.delivery IS NOT NULL AND " + cardAllowed)
+			case "":
+			default:
+				return q, invalid("交付状态无效")
+			}
+		}
 	case "batches":
 		ids["plan_id"] = "b.plan_id"
+		if id, err := intParam(values.Get("job_id"), 0); err != nil {
+			return q, err
+		} else if id > 0 {
+			q.filter(`b.id IN (SELECT (i.result->>'batch_id')::bigint FROM job_items i JOIN jobs j ON j.id=i.job_id
+				WHERE j.action='replace' AND j.id=` + q.param(id) + " AND j.operator_id=" + q.param(r.actor.ID) + ")")
+		}
 	case "audit":
 		ids["app_id"] = "l.app_id"
 		ids["subject_id"] = "l.subject_id"
@@ -229,13 +304,9 @@ func (r *request) selectRows(resource string, values url.Values) (relation, erro
 		case "frozen":
 			q.filter("u.frozen")
 		case "valid":
-			q.filter("g.expires_at>now()")
-		case "expired":
-			q.filter("(g.expires_at IS NULL OR g.expires_at<=now())")
-		case "long_term":
-			q.filter("g.expires_at>now()+interval '7 days'")
-		case "expiring":
-			q.filter("g.expires_at>now() AND g.expires_at<=now()+interval '7 days'")
+			q.filter("g.access_kind<>'expired'")
+		case "expired", "long_term", "expiring", "points_only", "online_time", "free":
+			q.filter("g.access_kind=" + q.param(values.Get("status")))
 		case "":
 		default:
 			return q, invalid("状态无效")
@@ -277,9 +348,13 @@ func (r *request) selectRows(resource string, values url.Values) (relation, erro
 		q.filter("b.snapshot->>'kind'=" + q.param(kind))
 	}
 	if resource == "plans" && values.Get("enabled") == "1" {
-		q.filter("p.enabled")
+		q.filter("p.enabled AND login_allowed(a.policy,p.kind)")
 	}
 	times := map[string]string{"from": q.date + ">=", "to": q.date + "<"}
+	if resource == "cards" {
+		times["used_from"] = "d.created_at>="
+		times["used_to"] = "d.created_at<"
+	}
 	if resource == "users" {
 		times["expiry_from"] = "g.expires_at>="
 		times["expiry_to"] = "g.expires_at<"
@@ -296,11 +371,45 @@ func (r *request) selectRows(resource string, values url.Values) (relation, erro
 	return q, nil
 }
 
-func listing(r *request) (any, error) {
+func (q *relation) filterCodes(codes []string) error {
+	if len(codes) == 0 {
+		return nil
+	}
+	hashes := make([][]byte, len(codes))
+	for i, code := range codes {
+		code = strings.ToUpper(strings.TrimSpace(code))
+		if !nonempty(code, 100) {
+			return invalid("请粘贴完整卡密，每行一张")
+		}
+		hashes[i] = digest(code)
+	}
+	q.filter("c.code_hash=ANY(" + q.param(hashes) + "::bytea[])")
+	return nil
+}
+
+func searchCards(r *request) (any, error) {
+	var in struct {
+		Codes []string `json:"codes"`
+		Query string   `json:"q"`
+	}
+	if err := r.bind(&in); err != nil {
+		return nil, err
+	}
 	values := r.web.Request.URL.Query()
-	res := r.web.Param("resource")
+	values.Set("q", in.Query)
+	return r.page("cards", values, in.Codes)
+}
+
+func listing(r *request) (any, error) {
+	return r.page(r.web.Param("resource"), r.web.Request.URL.Query(), nil)
+}
+
+func (r *request) page(res string, values url.Values, codes []string) (any, error) {
 	q, err := r.selectRows(res, values)
 	if err != nil {
+		return nil, err
+	}
+	if err := q.filterCodes(codes); err != nil {
 		return nil, err
 	}
 	page, err := intParam(values.Get("page"), 1)

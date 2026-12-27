@@ -22,21 +22,22 @@ type identity struct {
 }
 
 type subject struct {
-	ID     int64
-	AppID  int64
-	Owner  int64
-	Name   string
-	Kind   string
-	Frozen bool
-	Points int64
+	ID      int64
+	AppID   int64
+	Owner   int64
+	Name    string
+	Kind    string
+	Frozen  bool
+	Points  int64
+	Metered bool
 }
 
 func (s subject) key() string { return "subject:" + strconv.FormatInt(s.ID, 10) }
 
 func (r *request) lockSubject(id int64) (subject, error) {
 	var s subject
-	err := r.tx.QueryRow(r, `SELECT id,app_id,coalesce(owner_id,0),username,kind,frozen,points
-  FROM subjects WHERE id=$1 FOR UPDATE`, id).Scan(&s.ID, &s.AppID, &s.Owner, &s.Name, &s.Kind, &s.Frozen, &s.Points)
+	err := r.tx.QueryRow(r, `SELECT id,app_id,coalesce(owner_id,0),username,kind,frozen,points,online_us>0
+  FROM subjects WHERE id=$1 FOR UPDATE`, id).Scan(&s.ID, &s.AppID, &s.Owner, &s.Name, &s.Kind, &s.Frozen, &s.Points, &s.Metered)
 	return s, err
 }
 
@@ -60,11 +61,17 @@ func (r *request) identify(in identity, allowActivation bool) (App, subject, err
 		if in.Username != "" || in.Password != "" {
 			return a, s, invalid("请使用一种登录方式")
 		}
+		if err := a.Policy.checkLogin("single"); err != nil {
+			return a, s, err
+		}
 		id, err = r.single(a, in.Card, allowActivation)
 		if err != nil {
 			return a, s, err
 		}
 	} else {
+		if err := a.Policy.checkLogin("account"); err != nil {
+			return a, s, err
+		}
 		var hash string
 		err = r.tx.QueryRow(r, `SELECT id,password_hash FROM subjects WHERE app_id=$1 AND username=$2 AND kind='account'`, a.ID, in.Username).Scan(&id, &hash)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -100,6 +107,11 @@ func (r *request) extend(id int64, features map[string]int64, source string) err
 		if err := r.q.ExtendFeature(r, store.ExtendFeatureParams{SubjectID: id, Feature: code, Duration: seconds, Source: source}); err != nil {
 			return err
 		}
+		if code == "app.run" {
+			if err := r.logCalendar(id, seconds*microsPerSecond, source); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -134,6 +146,9 @@ func register(r *request) (any, error) {
 		return nil, err
 	}
 	p := a.Policy
+	if err = p.checkLogin("account"); err != nil {
+		return nil, err
+	}
 	if !p.Register {
 		return nil, denied("REGISTRATION_CLOSED", "自助注册已关闭")
 	}
@@ -164,13 +179,10 @@ func register(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = r.extend(id, map[string]int64{"app.run": p.GiftSeconds}, "注册赠送"); err != nil {
+	if err = r.creditBenefits(id, map[string]int64{"app.run": p.GiftSeconds}, p.GiftOnlineSeconds, p.GiftPoints, "注册赠送"); err != nil {
 		return nil, err
 	}
-	if _, err = r.points(id, p.GiftPoints, "注册赠送"); err != nil {
-		return nil, err
-	}
-	return object{"id": id, "points": p.GiftPoints, "gift_seconds": p.GiftSeconds}, r.log("account.register", id, a.ID, id, "自助注册")
+	return object{"id": id, "points": p.GiftPoints, "gift_seconds": p.GiftSeconds, "online_seconds": p.GiftOnlineSeconds}, r.log("account.register", id, a.ID, id, "自助注册")
 }
 
 func trial(r *request) (any, error) {
@@ -182,22 +194,26 @@ func trial(r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.Kind != "account" || a.Policy.TrialSeconds <= 0 || a.Status != "normal" {
+	p := a.Policy
+	if s.Kind != "account" || p.TrialSeconds+p.TrialOnlineSeconds+p.TrialPoints == 0 || a.Status != "normal" {
 		return nil, denied("TRIAL_DISABLED", "当前无法试用")
+	}
+	if err = r.settleSubject(s); err != nil {
+		return nil, err
 	}
 	tag, err := r.tx.Exec(r, `UPDATE subjects SET trial_at=now() WHERE id=$1 AND
    (trial_at IS NULL OR trial_at+make_interval(hours=>$2)<=now())
-   AND NOT EXISTS(SELECT FROM grants WHERE subject_id=$1 AND feature='app.run' AND expires_at>now())`, s.ID, a.Policy.TrialHours)
+   AND ($3 OR (online_us=0 AND NOT EXISTS(SELECT FROM grants WHERE subject_id=$1 AND feature='app.run' AND expires_at>now())))`, s.ID, p.TrialHours, p.TrialSeconds+p.TrialOnlineSeconds == 0)
 	if err != nil {
 		return nil, err
 	}
 	if tag.RowsAffected() == 0 {
 		return nil, conflict("TRIAL_UNAVAILABLE", "当前仍有有效授权或处于试用间隔内")
 	}
-	if err = r.extend(s.ID, map[string]int64{"app.run": a.Policy.TrialSeconds}, "试用"); err != nil {
+	if err = r.creditBenefits(s.ID, map[string]int64{"app.run": p.TrialSeconds}, p.TrialOnlineSeconds, p.TrialPoints, "试用"); err != nil {
 		return nil, err
 	}
-	return object{"seconds": a.Policy.TrialSeconds}, r.log("account.trial", s.ID, a.ID, s.ID, "领取试用")
+	return object{"seconds": p.TrialSeconds, "online_seconds": p.TrialOnlineSeconds, "points": p.TrialPoints}, r.log("account.trial", s.ID, a.ID, s.ID, "领取试用")
 }
 
 func (r *request) bindDevice(a App, s subject, device string) error {
@@ -247,23 +263,22 @@ func unbind(r *request) (any, error) {
 		if !bound {
 			return nil, invalid("没有已绑定的设备")
 		}
-		if p.UnbindSeconds > 0 {
-			tag, err := r.tx.Exec(r, `UPDATE grants SET expires_at=expires_at-make_interval(secs=>$2)
-    WHERE subject_id=$1 AND feature='app.run' AND expires_at>now()+make_interval(secs=>$2)`, s.ID, p.UnbindSeconds)
-			if err != nil {
-				return nil, err
-			}
-			if tag.RowsAffected() == 0 {
-				return nil, invalid("剩余授权时长不足")
-			}
+		if err := r.releaseDevices(s.ID); err != nil {
+			return nil, err
+		}
+		if err := r.settleSubject(s); err != nil {
+			return nil, err
+		}
+		if err := r.adjustCalendar(s.ID, -p.UnbindSeconds, "自助解绑"); err != nil {
+			return nil, err
+		}
+		if err := r.onlineTime(s.ID, -p.UnbindOnlineSeconds, "自助解绑"); err != nil {
+			return nil, err
 		}
 		if _, err := r.points(s.ID, -p.UnbindPoints, "自助解绑"); err != nil {
 			return nil, err
 		}
-		if err := r.releaseDevices(s.ID); err != nil {
-			return nil, err
-		}
-		return object{"seconds": p.UnbindSeconds, "points": p.UnbindPoints}, r.log("account.unbind", s.ID, a.ID, s.ID, "解除全部绑定")
+		return object{"seconds": p.UnbindSeconds, "online_seconds": p.UnbindOnlineSeconds, "points": p.UnbindPoints}, r.log("account.unbind", s.ID, a.ID, s.ID, "解除全部绑定")
 	})
 }
 
@@ -292,30 +307,54 @@ func accountPassword(r *request) (any, error) {
 	if err = r.q.RevokeSessions(r, s.ID); err != nil {
 		return nil, err
 	}
+	if err = r.settleSubject(s); err != nil {
+		return nil, err
+	}
 	return nil, r.log("account.password", s.ID, a.ID, s.ID, "更新密码并退出")
 }
 
 type permissionSet struct {
-	App        string               `json:"app_id"`
-	Username   string               `json:"username"`
-	ServerTime time.Time            `json:"server_time"`
-	Until      time.Time            `json:"valid_until"`
-	Features   map[string]time.Time `json:"features"`
-	Points     int64                `json:"points"`
-	Heartbeat  int                  `json:"heartbeat"`
-	Token      string               `json:"token,omitempty"`
+	ReleaseInfo
+	UpdateAvailable bool                 `json:"update_available"`
+	Billing         string               `json:"billing_mode"`
+	OnlineSeconds   int64                `json:"online_seconds"`
+	Calendar        *time.Time           `json:"calendar_expires_at"`
+	App             string               `json:"app_id"`
+	Username        string               `json:"username"`
+	ServerTime      time.Time            `json:"server_time"`
+	Until           time.Time            `json:"valid_until"`
+	Features        map[string]time.Time `json:"features"`
+	Costs           map[string]int64     `json:"costs"`
+	Points          int64                `json:"points"`
+	Heartbeat       int                  `json:"heartbeat"`
+	Token           string               `json:"token,omitempty"`
 }
 
-func (r *request) permissionSet(a App, s subject) (permissionSet, error) {
-	p := permissionSet{App: a.Code, Username: s.Name, Points: s.Points, Heartbeat: a.Policy.Heart}
-	err := r.tx.QueryRow(r, `SELECT clock_timestamp(),coalesce(jsonb_object_agg(feature,expires_at),'{}')
-   FROM grants WHERE subject_id=$1 AND expires_at>clock_timestamp()`, s.ID).Scan(&p.ServerTime, &p.Features)
+func (r *request) permissionSet(a App, s subject, clientVersion string) (permissionSet, error) {
+	p := permissionSet{App: a.Code, Username: s.Name, Points: s.Points, Heartbeat: a.Policy.Heart,
+		ReleaseInfo: a.Policy.ReleaseInfo, UpdateAvailable: a.Policy.newerThan(clientVersion),
+		Billing: a.Policy.Billing, Costs: a.Policy.featureCosts(s.Points)}
+	var remaining int64
+	var pointsPass bool
+	err := r.tx.QueryRow(r, `SELECT statement_timestamp(),b.expires_at,b.remaining_us,b.points_pass,
+    (SELECT coalesce(jsonb_object_agg(feature,expires_at),'{}')
+     FROM grants WHERE subject_id=$1 AND expires_at>statement_timestamp())
+    FROM subject_balances b WHERE b.subject_id=$1`, s.ID).Scan(&p.ServerTime, &p.Calendar, &remaining, &pointsPass, &p.Features)
 	if err != nil {
 		return p, err
 	}
 	p.Until = p.ServerTime.Add(time.Duration(a.Policy.Lease) * time.Second)
-	if a.Status == "free" {
+	p.OnlineSeconds = secondsLeft(remaining)
+	if !a.Policy.metersTime(a.Status) || pointsPass && remaining == 0 && p.Features["app.run"].IsZero() {
 		p.Features["app.run"] = p.Until
+	} else if remaining > 0 {
+		// A lease may cross the calendar boundary. Charge only the portion
+		// after it, and never authorize more time than the balance can cover.
+		start := p.Features["app.run"]
+		if start.IsZero() {
+			start = p.ServerTime
+		}
+		p.Features["app.run"] = start.Add(time.Duration(remaining) * time.Microsecond)
 	}
 	end := p.Features["app.run"]
 	if !end.After(p.ServerTime) {
@@ -323,6 +362,11 @@ func (r *request) permissionSet(a App, s subject) (permissionSet, error) {
 	}
 	if end.Before(p.Until) {
 		p.Until = end
+	}
+	for code, required := range a.Policy.CostRequiresGrant {
+		if !required && code != "app.run" && p.Costs[code] > 0 {
+			p.Features[code] = p.Until
+		}
 	}
 	return p, nil
 }
@@ -357,14 +401,17 @@ func clientLogin(r *request) (any, error) {
 			return nil, err
 		}
 	}
-	p, err := r.permissionSet(a, s)
+	if err = r.settleSubject(s); err != nil {
+		return nil, err
+	}
+	p, err := r.permissionSet(a, s, in.Version)
 	if err != nil {
 		return nil, err
 	}
 	p.Token = randomCode(32)
 	var id int64
-	err = r.tx.QueryRow(r, `INSERT INTO sessions(subject_id,app_id,token_hash,device,ip,version,valid_until)
-   VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, s.ID, a.ID, digest(p.Token), in.Device, r.ip, in.Version, p.Until).Scan(&id)
+	err = r.tx.QueryRow(r, `INSERT INTO sessions(subject_id,app_id,token_hash,device,ip,version,valid_until,created_at)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, s.ID, a.ID, digest(p.Token), in.Device, r.ip, in.Version, p.Until, p.ServerTime).Scan(&id)
 	if err != nil {
 		return nil, err
 	}
@@ -375,22 +422,24 @@ type liveSession struct {
 	id      int64
 	account subject
 	app     App
+	version string
+	until   time.Time
 	grants  permissionSet
 }
 
 var expired = &fault{401, "SESSION_REVOKED", "会话已失效，请重新登录"}
 
-func (r *request) live() (liveSession, error) {
+func (r *request) activeSession() (liveSession, error) {
 	var l liveSession
 	raw, ok := strings.CutPrefix(r.web.GetHeader("Authorization"), "Bearer ")
 	if !ok || len(raw) != 52 {
 		return l, expired
 	}
 	var userID int64
-	var code, device, clientVersion string
+	var code, device string
 	err := r.tx.QueryRow(r, `SELECT s.id,s.subject_id,a.code,s.device,s.version FROM sessions s
    JOIN apps a ON a.id=s.app_id WHERE token_hash=$1 AND revoked_at IS NULL AND valid_until>clock_timestamp()`, digest(raw)).
-		Scan(&l.id, &userID, &code, &device, &clientVersion)
+		Scan(&l.id, &userID, &code, &device, &l.version)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return l, expired
 	}
@@ -401,7 +450,7 @@ func (r *request) live() (liveSession, error) {
 	if err != nil {
 		return l, err
 	}
-	if err = r.allowed(l.app, device, clientVersion); err != nil {
+	if err = r.allowed(l.app, device, l.version); err != nil {
 		return l, err
 	}
 	l.account, err = r.lockSubject(userID)
@@ -411,22 +460,34 @@ func (r *request) live() (liveSession, error) {
 	if l.account.Frozen {
 		return l, denied("FROZEN", "账号已冻结")
 	}
-	var until time.Time
-	err = r.tx.QueryRow(r, "SELECT valid_until FROM sessions WHERE id=$1 AND revoked_at IS NULL AND valid_until>clock_timestamp() FOR UPDATE", l.id).Scan(&until)
+	if err = l.app.Policy.checkLogin(l.account.Kind); err != nil {
+		return l, err
+	}
+	err = r.tx.QueryRow(r, "SELECT valid_until FROM sessions WHERE id=$1 AND revoked_at IS NULL AND valid_until>clock_timestamp() FOR UPDATE", l.id).Scan(&l.until)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return l, expired
 	}
+	return l, err
+}
+
+func (r *request) loadPermissions(l *liveSession) error {
+	p, err := r.permissionSet(l.app, l.account, l.version)
 	if err != nil {
-		return l, err
+		return err
 	}
-	l.grants, err = r.permissionSet(l.app, l.account)
-	if err != nil {
-		return l, err
+	if !l.until.After(p.ServerTime) {
+		return expired
 	}
-	if !until.After(l.grants.ServerTime) {
-		return l, expired
+	l.grants = p
+	return nil
+}
+
+func (r *request) live() (liveSession, error) {
+	l, err := r.activeSession()
+	if err == nil {
+		err = r.loadPermissions(&l)
 	}
-	return l, nil
+	return l, err
 }
 
 func heartbeat(r *request) (any, error) {
@@ -435,6 +496,9 @@ func heartbeat(r *request) (any, error) {
 		return nil, err
 	}
 	_, err = r.tx.Exec(r, "UPDATE sessions SET valid_until=$2,last_seen=clock_timestamp(),ip=$3 WHERE id=$1", l.id, l.grants.Until, r.ip)
+	if err == nil {
+		err = r.settleSubject(l.account)
+	}
 	return l.grants, err
 }
 
@@ -443,8 +507,19 @@ func clientLogout(r *request) (any, error) {
 	if !ok {
 		return nil, expired
 	}
-	_, err := r.tx.Exec(r, "UPDATE sessions SET revoked_at=clock_timestamp() WHERE token_hash=$1 AND revoked_at IS NULL", digest(token))
-	return nil, err
+	var id int64
+	err := r.tx.QueryRow(r, `SELECT u.id FROM sessions s JOIN subjects u ON u.id=s.subject_id
+		WHERE s.token_hash=$1 AND s.revoked_at IS NULL FOR UPDATE OF u`, digest(token)).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if _, err = r.tx.Exec(r, "UPDATE sessions SET revoked_at=clock_timestamp() WHERE token_hash=$1 AND revoked_at IS NULL", digest(token)); err != nil {
+		return nil, err
+	}
+	return nil, r.settleUsage(id, 0)
 }
 
 func checkFeature(r *request) (any, error) {
@@ -457,7 +532,11 @@ func checkFeature(r *request) (any, error) {
 	if !end.After(l.grants.ServerTime) {
 		return nil, denied("FEATURE_DENIED", "没有当前功能的有效授权")
 	}
-	return object{"code": code, "expires_at": end, "allowed": true}, nil
+	cost := l.grants.Costs[code]
+	if cost > l.account.Points {
+		return nil, conflict("POINTS_INSUFFICIENT", "可用点数不足")
+	}
+	return object{"code": code, "expires_at": end, "allowed": true, "cost": cost}, nil
 }
 
 func pointDebit(r *request) (any, error) {
@@ -467,13 +546,18 @@ func pointDebit(r *request) (any, error) {
 	if err := r.bind(&in); err != nil {
 		return nil, err
 	}
-	l, err := r.live()
+	l, err := r.activeSession()
 	if err != nil {
 		return nil, err
 	}
 	s := l.account
 	return r.once(s.key(), "charge", in, func() (any, error) {
-		cost := l.app.Policy.Costs[in.Feature]
+		// Replays of the last paid operation still succeed after the debit
+		// exhausts a legacy points-only login right.
+		if err := r.loadPermissions(&l); err != nil {
+			return nil, err
+		}
+		cost := l.grants.Costs[in.Feature]
 		if cost <= 0 || !l.grants.Features[in.Feature].After(l.grants.ServerTime) {
 			return nil, denied("FEATURE_DENIED", "当前功能未获授权或未配置计费")
 		}

@@ -1,6 +1,6 @@
 export const money = (value: number) =>
   new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(value / 100)
-export const dateTime = (value?: string) =>
+export const dateTime = (value?: string | null) =>
   value ? new Date(value).toLocaleString('sv-SE').slice(0, 16) : '—'
 export const integer = (v: number) => v.toLocaleString('zh-CN')
 export const units = [
@@ -10,16 +10,63 @@ export const units = [
   { name: '秒', seconds: 1 },
 ]
 export function duration(seconds: number) {
+  if (!seconds) return '0 秒'
   const unit = units.find((u) => seconds % u.seconds === 0)!
   return seconds / unit.seconds + ' ' + unit.name
 }
+export function timeBalance(seconds: number, calendar = false) {
+  if (!seconds) return '0 秒'
+  const hundredths = Math.round(Math.abs(seconds) * 100)
+  if (!hundredths) return '不足 0.01 秒'
+  const days = calendar ? Math.floor(hundredths / 8640000) : 0
+  const hours = Math.floor(hundredths / 360000) - days * 24
+  const minutes = Math.floor((hundredths % 360000) / 6000)
+  const rest = (hundredths % 6000) / 100
+  return [days && days + ' 天', hours && hours + ' 小时', minutes && minutes + ' 分', rest && rest + ' 秒']
+    .filter(Boolean)
+    .join(' ')
+}
+export function benefits(value: {
+  features?: Record<string, number>
+  points?: number
+  online_seconds?: number
+  wallet_value?: number
+}) {
+  const lines: string[] = []
+  const calendar = value.features?.['app.run']
+  if (calendar) lines.push('自然时间 ' + duration(calendar))
+  if (value.online_seconds) lines.push('在线 ' + timeBalance(value.online_seconds))
+  if (value.points) lines.push(integer(value.points) + ' 点')
+  if (value.wallet_value) lines.push('代理钱包 ' + money(value.wallet_value))
+  for (const [name, seconds] of Object.entries(value.features ?? {})) {
+    if (name !== 'app.run') lines.push(name + ' ' + duration(seconds))
+  }
+  return lines.join(' · ') || '—'
+}
+export const loginNames: Record<string, string> = {
+  card: '仅卡密登录',
+  account: '仅账号密码',
+  both: '两种任选',
+}
 export const kinds: Record<string, string> = {
-  single: '登录单卡',
-  recharge: '用户充值卡',
+  time: '按时间',
+  points: '按点数',
+  mixed: '时间＋点数',
+  calendar: '自然时间',
+  online_time: '在线时长可用',
+  points_only: '纯点数授权',
+  draft: '草稿',
+  current: '当前生效',
+  history: '历史版本',
+  single: '登录卡',
+  recharge: '账号充值卡',
   wallet: '代理充值卡',
   new: '未使用',
   used: '已使用',
-  void: '已作废',
+  void: '作废',
+  copy: '复制',
+  delete: '删除',
+  replace: '作废并补发',
   normal: '运营中',
   stopped: '已停运',
   free: '免费运营',
@@ -55,15 +102,21 @@ export const kinds: Record<string, string> = {
   agents: '代理',
   batches: '提卡批次',
   cards: '卡密',
-  redemptions: '核销记录',
+  plans: '卡类',
+  redemptions: '激活与核销',
   ledger: '钱包流水',
   audit: '审计日志',
   'batch.reverse': '整单冲正',
   'batch.issue': '生成卡密',
   'batch.download': '下载卡密',
   'card.recharge': '核销充值卡',
-  'card.single': '激活单卡',
+  'card.single': '激活登录卡',
   'card.void': '作废卡密',
+  'card.copy': '提取卡密',
+  'card.freeze': '冻结卡密',
+  'card.unfreeze': '解冻卡密',
+  'card.delete': '删除卡密',
+  'card.replace': '作废并补发',
   'user.create': '开通用户',
   'user.grant': '调整授权',
   'user.revoke': '撤销授权',
@@ -71,6 +124,8 @@ export const kinds: Record<string, string> = {
   'user.transfer': '转交用户',
   'user.reset': '重置密码',
   'user.points': '调整点数',
+  'user.calendar_time': '调整自然时间',
+  'user.online_time': '调整在线时长',
   'user.freeze': '冻结账号',
   'user.unfreeze': '解冻账号',
   'user.kick': '强制下线',
@@ -86,6 +141,9 @@ export const kinds: Record<string, string> = {
   'agent.bulletin': '代理公告',
   'plan.save': '保存卡类',
   'app.save': '保存应用',
+  'release.draft': '保存版本草稿',
+  'release.publish': '发布新版',
+  'release.rollback': '回退版本',
   'wallet.fund': '钱包入账',
   'wallet.reverse': '冲正',
   'wallet.redeem': '代理卡充值',

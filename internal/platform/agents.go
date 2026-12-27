@@ -59,6 +59,12 @@ func (r *request) saveAgent(in agentInput, creating bool) (any, error) {
 		return nil, invalid("请检查代理账号、权限和费率")
 	}
 	for _, p := range in.Permissions {
+		if slices.Contains(adminAssignedPermissions, p) {
+			if !r.actor.Admin {
+				return nil, forbidden
+			}
+			continue
+		}
 		if !slices.Contains(agentPermissions, p) {
 			return nil, invalid("权限名称无效")
 		}

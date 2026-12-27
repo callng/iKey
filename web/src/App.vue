@@ -14,7 +14,7 @@ import {
   FileCode2,
   ShieldCheck,
 } from '@lucide/vue'
-import { useConsole, write, showError } from './api'
+import { useConsole, write, showError, type Row } from './api'
 import { money } from './format'
 import { pages, sections } from './nav'
 import Issue from './Issue.vue'
@@ -27,9 +27,13 @@ const credentials = ref({ username: '', password: '' })
 const password = ref({ old: '', password: '' })
 const pending = ref(false)
 const editing = ref(false)
-const issuing = ref(false)
+const issuing = ref<{ plan?: Row }>()
 const page = computed(() => pages.find((p) => p.key === route.name))
 const currentSection = computed(() => sections.find((s) => s.links.some((p) => p.key === route.name)))
+const docsLink = computed(() => {
+  const selected = state.apps.length === 1 ? state.apps[0] : state.apps.find((app) => app.id === state.app)
+  return selected ? '/docs?app=' + encodeURIComponent(selected.code) : '/docs'
+})
 const groups = computed(() =>
   sections
     .map((s) => ({ ...s, links: s.links.filter((p) => state.can(p.access)) }))
@@ -132,7 +136,7 @@ function changeApp(id?: number) {
           </router-link>
         </div>
       </nav>
-      <a class="doc-link" href="/openapi.yaml" target="_blank" rel="noopener">
+      <a class="doc-link" :href="docsLink" target="_blank" rel="noopener" @click="menu = false">
         <FileCode2 :size="17" />
         客户端接口文档
         <ArrowUpRight :size="15" class="push" />
@@ -155,7 +159,7 @@ function changeApp(id?: number) {
           placeholder="全部应用"
           filterable
           clearable
-          :disabled="['agents', 'ledger', 'jobs', 'apps'].includes(String(route.name))"
+          :disabled="['agents', 'ledger', 'jobs'].includes(String(route.name))"
         >
           <template #prefix><Layers :size="16" /></template>
           <el-option v-for="app in state.apps" :key="app.id" :label="app.name" :value="app.id" />
@@ -197,10 +201,10 @@ function changeApp(id?: number) {
         >
           {{ state.bulletin }}
         </el-alert>
-        <router-view :key="String(route.name)" @issue="issuing = true" />
+        <router-view :key="String(route.name)" @issue="(plan?: Row) => (issuing = { plan })" />
       </main>
     </div>
-    <Issue v-if="issuing" @close="issuing = false" />
+    <Issue v-if="issuing" :initial="issuing.plan" @close="issuing = undefined" />
     <el-dialog v-model="editing" title="修改登录密码" width="400px">
       <el-form label-position="top" @submit.prevent="changePassword">
         <el-form-item label="原密码">

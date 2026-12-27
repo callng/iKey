@@ -29,16 +29,86 @@ type jobSpec struct {
 	Filters  map[string]string `json:"filters"`
 	All      bool              `json:"all"`
 	Expected *int64            `json:"expected"`
+	Reason   string            `json:"reason,omitempty"`
+	Version  string            `json:"version,omitempty"`
+	Codes    []string          `json:"codes,omitempty"`
 }
 
 func validJob(job jobSpec, a operator) bool {
 	if job.Action == "export" {
-		return slices.Contains([]string{"cards", "users", "ledger", "batches", "audit", "redemptions", "agents"}, job.Resource)
+		return slices.Contains([]string{"plans", "cards", "users", "ledger", "batches", "audit", "redemptions", "agents"}, job.Resource)
 	}
 	if job.Resource == "users" {
 		return a.can("users") && a.userAction(job.Action) && slices.Contains([]string{"freeze", "unfreeze", "kick", "unbind"}, job.Action)
 	}
-	return job.Resource == "cards" && job.Action == "void" && a.can("cards")
+	return job.Resource == "cards" && job.Action != "copy" && a.canHandleCards(job.Action)
+}
+
+var selectionChanged = conflict("SELECTION_CHANGED", "所选记录或状态已变化，请刷新后重新确认")
+
+func (in jobSpec) checkCount(n int64) error {
+	if in.Expected != nil && n != *in.Expected {
+		return selectionChanged
+	}
+	if n == 0 {
+		return invalid("没有符合范围的目标")
+	}
+	return nil
+}
+
+func (r *request) selection(in jobSpec) (relation, error) {
+	if !in.All && len(in.IDs) == 0 {
+		return relation{}, invalid("请选择处理目标")
+	}
+	values := url.Values{}
+	if in.All || in.Resource == "cards" {
+		for key, value := range in.Filters {
+			values.Set(key, value)
+		}
+	}
+	q, err := r.selectRows(in.Resource, values)
+	if err != nil {
+		return q, err
+	}
+	if in.Resource == "cards" {
+		if err := q.filterCodes(in.Codes); err != nil {
+			return q, err
+		}
+	}
+	if !in.All {
+		q.filter(q.id + "=ANY(" + q.param(in.IDs) + ")")
+	}
+	if len(in.Exclude) > 0 {
+		q.filter(q.id + "<>ALL(" + q.param(in.Exclude) + ")")
+	}
+	return q, nil
+}
+
+func (r *request) snapshotJob(id int64, in jobSpec, q relation) (int64, error) {
+	if in.Resource == "cards" && in.Version != "" {
+		_, targets, err := r.inspectCards(in, q)
+		if err != nil {
+			return 0, err
+		}
+		if len(targets) == 0 {
+			return 0, invalid("所选卡密均无法执行该操作")
+		}
+		return r.tx.CopyFrom(r, pgx.Identifier{"job_items"}, []string{"job_id", "target_id", "card_revision", "card_owner"},
+			pgx.CopyFromSlice(len(targets), func(i int) ([]any, error) {
+				c := targets[i]
+				return []any{id, c.ID, c.Revision, c.Owner}, nil
+			}))
+	}
+	columns, fields := "job_id,target_id", q.param(id)+","+q.id
+	if in.Resource == "cards" {
+		columns += ",card_revision,card_owner"
+		fields += ",c.revision,coalesce(u.owner_id,0)"
+	}
+	tag, err := r.tx.Exec(r, "INSERT INTO job_items("+columns+") SELECT "+fields+q.source(), q.args...)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), in.checkCount(tag.RowsAffected())
 }
 
 func createJob(r *request) (any, error) {
@@ -49,38 +119,21 @@ func createJob(r *request) (any, error) {
 	if !validJob(in, r.actor) || !in.All && len(in.IDs) == 0 {
 		return nil, invalid("请选择任务和处理目标")
 	}
+	if len(in.Reason) > 500 || (in.Resource == "cards" && in.Action != "export" && in.Version != "" && !nonempty(in.Reason, 500)) {
+		return nil, invalid("请填写操作原因，最多 500 字节")
+	}
 	return r.opOnce("job", in, func() (any, error) {
-		values := url.Values{}
-		if in.All {
-			for key, value := range in.Filters {
-				values.Set(key, value)
-			}
-		}
-		q, err := r.selectRows(in.Resource, values)
+		q, err := r.selection(in)
 		if err != nil {
 			return nil, err
-		}
-		if !in.All {
-			q.filter(q.id + "=ANY(" + q.param(in.IDs) + ")")
-		}
-		if len(in.Exclude) > 0 {
-			q.filter(q.id + "<>ALL(" + q.param(in.Exclude) + ")")
 		}
 		var id int64
-		if err = r.tx.QueryRow(r, "INSERT INTO jobs(operator_id,resource,action,total) VALUES($1,$2,$3,0) RETURNING id", r.actor.ID, in.Resource, in.Action).Scan(&id); err != nil {
+		if err = r.tx.QueryRow(r, "INSERT INTO jobs(operator_id,resource,action,reason,total) VALUES($1,$2,$3,$4,0) RETURNING id", r.actor.ID, in.Resource, in.Action, in.Reason).Scan(&id); err != nil {
 			return nil, err
 		}
-		query := "INSERT INTO job_items(job_id,target_id) SELECT " + q.param(id) + "," + q.id + q.source()
-		tag, err := r.tx.Exec(r, query, q.args...)
+		n, err := r.snapshotJob(id, in, q)
 		if err != nil {
 			return nil, err
-		}
-		n := tag.RowsAffected()
-		if in.Expected != nil && n != *in.Expected {
-			return nil, conflict("SELECTION_CHANGED", "目标数量已变化，请刷新列表再确认")
-		}
-		if n == 0 {
-			return nil, invalid("没有符合范围的目标")
 		}
 		if _, err = r.tx.Exec(r, "UPDATE jobs SET total=$1 WHERE id=$2", n, id); err != nil {
 			return nil, err
@@ -89,26 +142,33 @@ func createJob(r *request) (any, error) {
 	})
 }
 
-func (r *request) updateItems(jobID int64, job jobSpec, ids []int64) (int, error) {
+func (r *request) updateItems(jobID int64, job jobSpec, items []cardTarget) (int, error) {
 	failed := 0
-	reason := "批量任务 " + r.id
-	for _, id := range ids {
+	reason := job.Reason
+	if reason == "" {
+		reason = "批量任务 " + r.id
+	}
+	for _, item := range items {
+		id := item.ID
+		var result any
 		err := pgx.BeginFunc(r, r.tx, func(tx pgx.Tx) error {
 			step := *r
 			step.tx = tx
 			step.q = store.New(tx)
 			if job.Resource == "cards" {
-				_, err := step.voidCard(id, reason, false)
+				var err error
+				result, err = step.applyCard(item, job.Action, reason, "", true)
 				return err
 			}
 			return step.applyUser(id, userCommand{Action: job.Action, Reason: reason})
 		})
 		status, msg := "done", ""
 		if err != nil {
+			result = nil
 			status, msg = "failed", publicError(err).Message
 			failed++
 		}
-		if _, err = r.tx.Exec(r, "UPDATE job_items SET status=$1,error=$2 WHERE job_id=$3 AND target_id=$4", status, msg, jobID, id); err != nil {
+		if _, err = r.tx.Exec(r, "UPDATE job_items SET status=$1,error=$2,result=$5 WHERE job_id=$3 AND target_id=$4", status, msg, jobID, id, result); err != nil {
 			return 0, err
 		}
 	}
@@ -124,15 +184,24 @@ func (r *request) exportItems(jobID int64, job jobSpec, ids []int64) (int, error
 		return 0, err
 	}
 	targets := q.param(ids)
+	jobParam := q.param(jobID)
 	q.filter(q.id + "=ANY(" + targets + ")")
+	if job.Resource == "cards" {
+		// Do not substitute a later activation or a different owner for a
+		// confirmed row. Pre-upgrade jobs have no recorded revision.
+		q.filter(`EXISTS(SELECT FROM job_items snapshot
+			WHERE snapshot.job_id=` + jobParam + ` AND snapshot.target_id=c.id
+			  AND (snapshot.card_revision IS NULL OR
+			       (snapshot.card_revision=c.revision AND snapshot.card_owner=coalesce(u.owner_id,0))))`)
+	}
 	// Statistics for a just-created job can underestimate its size. Materialize
 	// the scoped join once and constrain both sides to the current chunk.
 	sql := "WITH visible AS MATERIALIZED (SELECT " + q.columns + q.source() + `), changes AS (
   UPDATE job_items i SET result=to_jsonb(v),
    status=CASE WHEN v.id IS NULL THEN 'failed' ELSE 'done' END,
-   error=CASE WHEN v.id IS NULL THEN '目标不可见或已移除' ELSE '' END
+   error=CASE WHEN v.id IS NULL THEN '目标不可见、已移除或状态已变化' ELSE '' END
   FROM unnest(` + targets + `::bigint[]) AS picked(id) LEFT JOIN visible v ON v.id=picked.id
-  WHERE i.job_id=` + q.param(jobID) + ` AND i.target_id=picked.id AND i.target_id=ANY(` + targets + `)
+  WHERE i.job_id=` + jobParam + ` AND i.target_id=picked.id AND i.target_id=ANY(` + targets + `)
   RETURNING i.status)
   SELECT count(*) FROM changes WHERE status='failed'`
 	var failed int
@@ -152,8 +221,8 @@ func (s *Server) runChunk(ctx context.Context) (bool, error) {
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var job jobSpec
 		var jobID, actorID int64
-		err := tx.QueryRow(ctx, `SELECT id,operator_id,action,resource FROM jobs WHERE finished_at IS NULL
-   ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&jobID, &actorID, &job.Action, &job.Resource)
+		err := tx.QueryRow(ctx, `SELECT id,operator_id,action,resource,reason FROM jobs WHERE finished_at IS NULL
+   ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&jobID, &actorID, &job.Action, &job.Resource, &job.Reason)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -166,13 +235,22 @@ func (s *Server) runChunk(ctx context.Context) (bool, error) {
 		if authErr != nil && !errors.Is(authErr, unauthorized) {
 			return authErr
 		}
-		rows, err := tx.Query(ctx, "SELECT target_id FROM job_items WHERE job_id=$1 AND status='pending' ORDER BY target_id LIMIT 50", jobID)
+		rows, err := tx.Query(ctx, `SELECT target_id,coalesce(card_revision,0),coalesce(card_owner,0)
+			FROM job_items WHERE job_id=$1 AND status='pending' ORDER BY target_id LIMIT 50`, jobID)
 		if err != nil {
 			return err
 		}
-		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (cardTarget, error) {
+			var c cardTarget
+			err := row.Scan(&c.ID, &c.Revision, &c.Owner)
+			return c, err
+		})
 		if err != nil {
 			return err
+		}
+		ids := make([]int64, len(items))
+		for i, item := range items {
+			ids[i] = item.ID
 		}
 		var failed int
 		switch {
@@ -181,7 +259,7 @@ func (s *Server) runChunk(ctx context.Context) (bool, error) {
 		case job.Action == "export":
 			failed, err = r.exportItems(jobID, job, ids)
 		default:
-			failed, err = r.updateItems(jobID, job, ids)
+			failed, err = r.updateItems(jobID, job, items)
 		}
 		if err != nil {
 			return err
@@ -195,10 +273,13 @@ func (s *Server) runChunk(ctx context.Context) (bool, error) {
 
 func (s *Server) maintain(ctx context.Context) error {
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		r := &request{Context: ctx, tx: tx, Server: s}
+		if err := r.settleAbandoned(); err != nil {
+			return err
+		}
 		for _, statement := range []string{
 			"DELETE FROM console_sessions WHERE valid_until<=now()",
-			"UPDATE batches SET delivery=NULL WHERE delivery IS NOT NULL AND download_until<=now()",
-			"DELETE FROM job_items WHERE job_id IN (SELECT id FROM jobs WHERE finished_at<now()-interval '7 days') AND status='done' AND result IS NOT NULL",
+			"DELETE FROM job_items WHERE job_id IN (SELECT id FROM jobs WHERE action='export' AND finished_at<now()-interval '7 days') AND status='done' AND result IS NOT NULL",
 		} {
 			if _, err := tx.Exec(ctx, statement); err != nil {
 				return err
@@ -298,7 +379,19 @@ func jobDownload(r *request) (any, error) {
 		return nil, err
 	}
 	// Check visibility again at download. A scope reduction also applies to past exports.
-	sql := "SELECT item.result FROM job_items item JOIN (SELECT " + q.id + " AS target" + q.source() + ") v ON v.target=item.target_id WHERE job_id=" + q.param(id) + " AND status='done' ORDER BY item.target_id"
+	columns, result := q.id+" AS id", "item.result"
+	scope := ""
+	if res == "cards" && !r.actor.Admin {
+		// The issuer can still see an issued card after the login user is
+		// transferred. An older CSV may also contain that user's grant details.
+		columns = q.columns
+		scope = ` AND (v.in_scope OR item.result->>'in_scope' IS DISTINCT FROM 'true')`
+		if !r.actor.can("users") {
+			result = "item.result - 'subject_id'"
+		}
+	}
+	sql := "SELECT " + result + " FROM job_items item JOIN (SELECT " + columns + q.source() +
+		") v ON v.id=item.target_id WHERE item.job_id=" + q.param(id) + " AND item.status='done'" + scope + " ORDER BY item.target_id"
 	rows, err := r.tx.Query(r, sql, q.args...)
 	if err != nil {
 		return nil, err

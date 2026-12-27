@@ -106,16 +106,16 @@ const stats = computed(() => {
           number: r.issued,
           icon: Ticket,
           tone: 'purple',
-          extra: '库存未用',
+          extra: '可交付库存',
           sub: r.available,
           click: () => go('batches'),
         },
         {
-          name: '核销数量',
+          name: '激活与核销',
           number: r.used,
           icon: ScanLine,
           tone: 'amber',
-          extra: '单卡激活',
+          extra: '登录卡激活',
           sub: r.activations,
           click: () => go('redemptions'),
         },
@@ -124,7 +124,7 @@ const stats = computed(() => {
 })
 const series = [
   { key: 'issued', name: '提卡数量', color: '#3859ed', resource: 'batches' },
-  { key: 'used', name: '核销数量', color: '#18ae94', resource: 'redemptions' },
+  { key: 'used', name: '激活与核销', color: '#18ae94', resource: 'redemptions' },
   { key: 'registrations', name: '新增用户', color: '#f6a545', resource: 'users' },
 ] as const
 const trend = computed(() => {
@@ -191,11 +191,16 @@ function openPoint(index: number, line: number) {
   const date = new Date(point.day + 'T00:00:00')
   go(series[line].resource, dates([date, date]))
 }
-const groups = computed(() => [
-  { name: '有效期超过 7 天', value: report.value?.long_term || 0, color: '#3859ed', status: 'long_term' },
-  { name: '7 天内到期', value: report.value?.expiring || 0, color: '#ffaf45', status: 'expiring' },
-  { name: '已到期或未授权', value: report.value?.expired || 0, color: '#cad2e1', status: 'expired' },
-])
+const groups = computed(() =>
+  [
+    { name: '有效期超过 7 天', value: report.value?.long_term || 0, color: '#3859ed', status: 'long_term' },
+    { name: '7 天内到期', value: report.value?.expiring || 0, color: '#ffaf45', status: 'expiring' },
+    { name: '在线时长可用', value: report.value?.online_time || 0, color: '#05b49b', status: 'online_time' },
+    { name: '纯点数授权', value: report.value?.points_only || 0, color: '#8861ef', status: 'points_only' },
+    { name: '免费运营', value: report.value?.free || 0, color: '#78bbfc', status: 'free' },
+    { name: '已到期或未授权', value: report.value?.expired || 0, color: '#cad2e1', status: 'expired' },
+  ].filter((item) => item.value || ['expiring', 'long_term', 'expired'].includes(item.status))
+)
 const pie = computed(() => ({
   tooltip: { trigger: 'item', confine: true, formatter: '{b} · {c}' },
   series: [
@@ -303,6 +308,9 @@ function openGroup(i: number) {
       <article class="panel" v-if="state.can('issue')">
         <div class="panel-head">
           <h2>最近提卡</h2>
+          <button v-if="report.frozen_cards" class="push" @click="go('cards', { frozen: '1' }, true)">
+            已冻结 {{ integer(report.frozen_cards) }} 张
+          </button>
           <button @click="go('batches')">
             查看全部
             <ArrowRight :size="15" />

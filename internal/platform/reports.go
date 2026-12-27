@@ -50,12 +50,13 @@ func report(r *request) (any, error) {
 	args := []any{allApps, appIDs, allAgents, scope, from, to, offset}
 	// Use separate aggregates to avoid joining one card to every user's session.
 	return r.one(`WITH users AS MATERIALIZED (
-   SELECT u.id,u.created_at,g.expires_at FROM subjects u
-   LEFT JOIN grants g ON g.subject_id=u.id AND g.feature='app.run'
+   SELECT u.id,u.created_at,g.access_kind FROM subjects u
+   JOIN subject_access g ON g.subject_id=u.id
    WHERE ($1 OR u.app_id=ANY($2::bigint[])) AND ($3 OR u.owner_id=ANY($4::bigint[]))
   ), orders AS MATERIALIZED (
-   SELECT b.id,b.created_at,b.quantity,b.total,b.snapshot->>'kind' AS kind
-   FROM batches b WHERE ($1 OR b.app_id=ANY($2)) AND ($3 OR b.issuer_id=ANY($4))
+   SELECT b.id,b.created_at,b.quantity,b.total,b.snapshot->>'kind' AS kind,
+       login_allowed(a.policy,b.snapshot->>'kind') AS allowed
+   FROM batches b LEFT JOIN apps a ON a.id=b.app_id WHERE ($1 OR b.app_id=ANY($2)) AND ($3 OR b.issuer_id=ANY($4))
   ), claimed AS MATERIALIZED (
    SELECT d.created_at,b.kind FROM redemptions d JOIN cards c ON c.id=d.card_id JOIN orders b ON b.id=c.batch_id
    WHERE d.created_at >= $5 AND d.created_at < $6
@@ -75,15 +76,20 @@ func report(r *request) (any, error) {
   SELECT (SELECT count(*) FROM users) AS users,
    (SELECT count(*) FROM users WHERE created_at >= $5 AND created_at < $6) AS registrations,
    (SELECT count(DISTINCT s.subject_id) FROM sessions s JOIN users u ON u.id=s.subject_id WHERE s.revoked_at IS NULL AND s.valid_until>now()) AS online,
-   (SELECT count(*) FROM users WHERE expires_at>now() AND expires_at<=now()+interval '7 days') AS expiring,
-   (SELECT count(*) FROM users WHERE expires_at>now()+interval '7 days') AS long_term,
-   (SELECT count(*) FROM users WHERE expires_at IS NULL OR expires_at<=now()) AS expired,
+   (SELECT count(*) FROM users WHERE access_kind='expiring') AS expiring,
+   (SELECT count(*) FROM users WHERE access_kind='long_term') AS long_term,
+   (SELECT count(*) FROM users WHERE access_kind='expired') AS expired,
+   (SELECT count(*) FROM users WHERE access_kind='points_only') AS points_only,
+   (SELECT count(*) FROM users WHERE access_kind='online_time') AS online_time,
+   (SELECT count(*) FROM users WHERE access_kind='free') AS free,
    (SELECT coalesce(sum(quantity),0) FROM issued) AS issued,
    (SELECT coalesce(sum(total),0) FROM issued) AS spent,
    (SELECT count(*) FROM claimed) AS used,
    (SELECT count(*) FROM claimed WHERE kind='single') AS activations,
    (SELECT count(*) FROM claimed WHERE kind='recharge') AS redemptions,
-   (SELECT count(*) FROM cards c JOIN orders o ON c.batch_id=o.id WHERE c.status='new') AS available,
+   (SELECT count(*) FROM cards c JOIN orders o ON c.batch_id=o.id
+      WHERE c.status='new' AND NOT c.frozen AND o.allowed AND c.delivery IS NOT NULL) AS available,
+   (SELECT count(*) FROM cards c JOIN orders o ON c.batch_id=o.id WHERE c.frozen) AS frozen_cards,
    (SELECT coalesce(sum(amount),0) FROM ledger WHERE ($3 OR agent_id=ANY($4)) AND amount>0 AND created_at >= $5 AND created_at < $6) AS income,
    (SELECT coalesce(-sum(amount),0) FROM ledger WHERE ($3 OR agent_id=ANY($4)) AND amount<0 AND created_at >= $5 AND created_at < $6) AS outgoing,
    (SELECT jsonb_agg(jsonb_build_object('day',d.day,'registrations',coalesce(t.registrations,0),
@@ -105,7 +111,10 @@ const reconcileSQL = `WITH lines AS (
  OR b.margin<>(SELECT coalesce(sum(amount),0) FROM ledger WHERE batch_id=b.id AND kind='margin')
  OR (b.reversed_at IS NOT NULL AND (bool_or(c.status<>'void') OR (SELECT coalesce(sum(amount),0) FROM ledger WHERE batch_id=b.id)<>0))
 ), invalid_cards AS (
- SELECT c.id FROM cards c LEFT JOIN redemptions d ON c.id=d.card_id WHERE (c.status='used')<>(d.card_id IS NOT NULL)
+ SELECT c.id FROM cards c JOIN batches b ON b.id=c.batch_id LEFT JOIN redemptions d ON c.id=d.card_id
+ WHERE (c.status='used')<>(d.card_id IS NOT NULL)
+ OR (c.revoked AND b.snapshot->>'kind'<>'single')
+ OR (c.status='used' AND b.snapshot->>'kind'='single' AND c.deleted_at IS NOT NULL AND NOT c.revoked)
 )
 SELECT jsonb_build_object(
  'wallets',(SELECT count(*) FROM wallets),
