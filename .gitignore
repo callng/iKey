@@ -6,6 +6,8 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+config.yaml
+*.dump
 
 *.exe
 *.exe~
@@ -47,6 +49,7 @@ build/
 out/
 
 .cache/
+/.local/
 .parcel-cache/
 .eslintcache
 *.tsbuildinfo

@@ -1,0 +1,1379 @@
+openapi: 3.0.3
+info:
+  title: iKey 授权服务
+  version: 1.0.0
+  description: 时间使用 RFC3339，金额为分，时长为秒。写操作的请求编号在同一业务重试时复用。
+servers:
+  - url: /
+paths:
+  /api/client/v1/apps/{app_id}/config:
+    get:
+      summary: 读取应用配置
+      tags: [client]
+      parameters:
+        - { in: path, name: app_id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Config' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/client/v1/accounts:
+    post:
+      summary: 注册账号
+      tags: [client]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Identity' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Registration' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/client/v1/accounts/trial:
+    post:
+      summary: 申请试用
+      tags: [client]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Identity' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Trial' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/client/v1/accounts/unbind:
+    post:
+      summary: 解除绑定并释放会话
+      tags: [client]
+      parameters:
+        - $ref: '#/components/parameters/Idempotency'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Identity' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Unbind' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/client/v1/accounts/password:
+    post:
+      summary: 变更账号密码
+      tags: [client]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordChange' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OK' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/client/v1/sessions:
+    post:
+      summary: 账号或单卡登录
+      tags: [client]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Identity' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Login' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/client/v1/sessions/current/heartbeat:
+    post:
+      summary: 心跳续期
+      tags: [client]
+      security:
+        - Bearer: []
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/client/v1/sessions/current:
+    delete:
+      summary: 退出
+      tags: [client]
+      security:
+        - Bearer: []
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OK' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/client/v1/sessions/current/features/{code}:
+    get:
+      summary: 校验指定功能
+      tags: [client]
+      security:
+        - Bearer: []
+      parameters:
+        - { in: path, name: code, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Feature' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/client/v1/sessions/current/data:
+    get:
+      summary: 读取自定义数据和可用点数
+      tags: [client]
+      security:
+        - Bearer: []
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserData' }
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      summary: 保存自定义数据
+      tags: [client]
+      security:
+        - Bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Data' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OK' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/client/v1/redemptions/preview:
+    post:
+      summary: 查询充值卡的原始权益及使用状态
+      tags: [client]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CardQuery' }
+      responses:
+        '200':
+          description: 仅查询卡密，已作废的卡返回 CARD_VOID
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CardPreview' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/client/v1/redemptions:
+    post:
+      summary: 兑换用户充值卡
+      tags: [client]
+      parameters:
+        - $ref: '#/components/parameters/Idempotency'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Redemption' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Credit' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/client/v1/point-debits:
+    post:
+      summary: 按功能扣点
+      tags: [client]
+      security:
+        - Bearer: []
+      parameters:
+        - $ref: '#/components/parameters/Idempotency'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Debit' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Charged' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/login:
+    post:
+      summary: 后台登录
+      tags: [console]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Credentials' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/me:
+    get:
+      summary: 当前操作员和 CSRF 令牌
+      tags: [console]
+      security:
+        - Cookie: []
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/logout:
+    post:
+      summary: 退出后台
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OK' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/password:
+    post:
+      summary: 修改后台密码
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangePassword' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OK' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/lists/{resource}:
+    get:
+      summary: 分页查询
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - { in: path, name: resource, required: true, schema: { type: string } }
+        - { in: query, name: page, schema: { type: integer } }
+        - { in: query, name: size, schema: { type: integer } }
+        - { in: query, name: q, schema: { type: string } }
+        - { in: query, name: id, schema: { type: integer } }
+        - { in: query, name: name, schema: { type: string } }
+        - { in: query, name: app_id, schema: { type: integer } }
+        - { in: query, name: device, schema: { type: string } }
+        - { in: query, name: subject_id, schema: { type: integer } }
+        - { in: query, name: batch_id, schema: { type: integer } }
+        - { in: query, name: plan_id, schema: { type: integer } }
+        - { in: query, name: agent_id, schema: { type: integer } }
+        - { in: query, name: parent_id, schema: { type: integer } }
+        - { in: query, name: tree, schema: { type: string } }
+        - { in: query, name: status, schema: { type: string } }
+        - { in: query, name: kind, schema: { type: string } }
+        - { in: query, name: from, schema: { type: string } }
+        - { in: query, name: to, schema: { type: string } }
+        - { in: query, name: expiry_from, schema: { type: string } }
+        - { in: query, name: expiry_to, schema: { type: string } }
+        - { in: query, name: sort, schema: { type: string } }
+        - { in: query, name: order, schema: { type: string } }
+        - { in: query, name: before, schema: { type: integer }, description: 上一页最后的记录编号，适用于编号倒序 }
+        - { in: query, name: enabled, schema: { type: string } }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Page' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/apps:
+    post:
+      summary: 添加应用
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/App' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/App' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/apps/{id}:
+    put:
+      summary: 修改应用
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/App' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/App' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/plans:
+    post:
+      summary: 添加卡类
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Plan' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Plan' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/plans/{id}:
+    put:
+      summary: 修改卡类
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Plan' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Plan' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/users:
+    post:
+      summary: 开通账号
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewUser' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ID' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/users/{id}:
+    get:
+      summary: 用户详情
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Record' }
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      summary: 管理用户，调整点数时必传请求编号
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - { in: header, name: Idempotency-Key, schema: { type: string } }
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Command' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OK' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/sessions/{id}:
+    delete:
+      summary: 结束客户端会话
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OK' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/denylist:
+    post:
+      summary: 添加黑名单
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Deny' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ID' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/denylist/{id}:
+    delete:
+      summary: 移除黑名单
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OK' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/agents:
+    post:
+      summary: 开设代理
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Idempotency'
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Agent' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ID' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/agents/{id}:
+    put:
+      summary: 更新代理
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Agent' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ID' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/agent-bulletin:
+    put:
+      summary: 管理员设置代理公告，空内容撤下公告
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentBulletin' }
+      responses:
+        '200':
+          description: 保存成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OK' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/agents/tree:
+    get:
+      summary: 懒加载下级代理
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - { in: query, name: parent_id, schema: { type: integer } }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Nodes' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/funds:
+    post:
+      summary: 平台入账或直属划拨
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/Idempotency'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Funds' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Funding' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/funds/reverse:
+    post:
+      summary: 入账或划拨冲正
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/Idempotency'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Reversal' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reference' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/funds/redeem:
+    post:
+      summary: 使用代理充值卡
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/Idempotency'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WalletCard' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Funding' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/funds/reconcile:
+    post:
+      summary: 对账
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Check' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/quotes:
+    post:
+      summary: 提卡报价
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Order' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Quote' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/batches:
+    post:
+      summary: 按报价版本提卡
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/Idempotency'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Order' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Batch' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/batches/{id}/reverse:
+    post:
+      summary: 冲正完整未使用提卡单
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/Idempotency'
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reference' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/batches/{id}/download:
+    get:
+      summary: 下载原批次卡密
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/cards/{id}/void:
+    post:
+      summary: 作废未使用卡或按原权益补发
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/Idempotency'
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Void' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VoidResult' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/reports:
+    get:
+      summary: 区域与时间统计
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - { in: query, name: app_id, schema: { type: integer } }
+        - { in: query, name: agent_id, schema: { type: integer } }
+        - { in: query, name: tree, schema: { type: string } }
+        - { in: query, name: from, required: true, schema: { type: string } }
+        - { in: query, name: to, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Report' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/jobs:
+    post:
+      summary: 按当前目标快照提交批量任务
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - $ref: '#/components/parameters/Idempotency'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Job' }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobID' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/jobs/{id}/failures:
+    get:
+      summary: 查看前 200 条失败明细
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Failures' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/jobs/{id}/retry:
+    post:
+      summary: 重试失败项
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - $ref: '#/components/parameters/Csrf'
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OK' }
+        default:
+          $ref: '#/components/responses/Error'
+  /api/console/v1/jobs/{id}/download:
+    get:
+      summary: 下载 CSV
+      tags: [console]
+      security:
+        - Cookie: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200':
+          description: 成功
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+        default:
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    Cookie: { type: apiKey, in: cookie, name: ikey_console }
+    Bearer: { type: http, scheme: bearer }
+  parameters:
+    Csrf: { name: X-CSRF-Token, in: header, required: true, schema: { type: string } }
+    Idempotency: { name: Idempotency-Key, in: header, required: true, schema: { type: string, pattern: '^[a-zA-Z0-9_.-]{8,100}$' } }
+  responses:
+    Error:
+      description: 请求被拒或处理失败，响应头 X-Request-ID 可用于定位请求
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Record: { type: object, additionalProperties: true }
+    Amounts: { type: object, additionalProperties: { type: integer } }
+    Dates: { type: object, additionalProperties: { type: string, format: date-time } }
+    Nodes: { type: array, items: { $ref: '#/components/schemas/Node' } }
+    Failures: { type: array, items: { $ref: '#/components/schemas/Failure' } }
+    VoidResult:
+      oneOf:
+        - $ref: '#/components/schemas/OK'
+        - $ref: '#/components/schemas/Batch'
+    OK:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean }
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+    ID:
+      type: object
+      required: [id]
+      properties:
+        id: { type: integer }
+    Identity:
+      type: object
+      required: [app_id, device, version]
+      properties:
+        app_id: { type: string }
+        device: { type: string }
+        version: { type: string }
+        username: { type: string }
+        password: { type: string }
+        card: { type: string }
+    PasswordChange:
+      type: object
+      required: [app_id, device, version, new_password]
+      properties:
+        app_id: { type: string }
+        device: { type: string }
+        version: { type: string }
+        username: { type: string }
+        password: { type: string }
+        card: { type: string }
+        new_password: { type: string }
+    Credentials:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string }
+        password: { type: string }
+    Data:
+      type: object
+      required: [data]
+      properties:
+        data: { type: string }
+    UserData:
+      type: object
+      required: [data, points]
+      properties:
+        data: { type: string }
+        points: { type: integer }
+    Config:
+      type: object
+      required: [app_id, name, status, notice, version, force_update, update_url, register, unbind, trial_seconds, data, costs]
+      properties:
+        app_id: { type: string }
+        name: { type: string }
+        status: { type: string }
+        notice: { type: string }
+        version: { type: string }
+        force_update: { type: boolean }
+        update_url: { type: string }
+        register: { type: boolean }
+        unbind: { type: boolean }
+        trial_seconds: { type: integer }
+        data: { type: string }
+        costs: { $ref: '#/components/schemas/Amounts' }
+    Registration:
+      type: object
+      required: [id, points, gift_seconds]
+      properties:
+        id: { type: integer }
+        points: { type: integer }
+        gift_seconds: { type: integer }
+    Trial:
+      type: object
+      required: [seconds]
+      properties:
+        seconds: { type: integer }
+    Unbind:
+      type: object
+      required: [points, seconds]
+      properties:
+        points: { type: integer }
+        seconds: { type: integer }
+    Session:
+      type: object
+      required: [app_id, username, server_time, valid_until, features, heartbeat, points]
+      properties:
+        app_id: { type: string }
+        username: { type: string }
+        server_time: { type: string, format: date-time }
+        valid_until: { type: string, format: date-time }
+        features: { $ref: '#/components/schemas/Dates' }
+        heartbeat: { type: integer }
+        points: { type: integer }
+    Login:
+      type: object
+      required: [app_id, username, server_time, valid_until, features, heartbeat, points, token]
+      properties:
+        app_id: { type: string }
+        username: { type: string }
+        server_time: { type: string, format: date-time }
+        valid_until: { type: string, format: date-time }
+        features: { $ref: '#/components/schemas/Dates' }
+        heartbeat: { type: integer }
+        points: { type: integer }
+        token: { type: string }
+    Feature:
+      type: object
+      required: [code, expires_at, allowed]
+      properties:
+        code: { type: string }
+        expires_at: { type: string, format: date-time }
+        allowed: { type: boolean }
+    CardQuery:
+      type: object
+      required: [app_id, device, version, code]
+      properties:
+        app_id: { type: string }
+        device: { type: string }
+        version: { type: string }
+        code: { type: string }
+    CardPreview:
+      type: object
+      required: [name, tail, status, features, points, created_at]
+      properties:
+        name: { type: string }
+        tail: { type: string }
+        status: { type: string, enum: [new, used] }
+        features: { $ref: '#/components/schemas/Amounts' }
+        points: { type: integer }
+        created_at: { type: string, format: date-time }
+    Redemption:
+      type: object
+      required: [app_id, device, version, username, password, code]
+      properties:
+        app_id: { type: string }
+        device: { type: string }
+        version: { type: string }
+        username: { type: string }
+        password: { type: string }
+        code: { type: string }
+    Credit:
+      type: object
+      required: [points]
+      properties:
+        points: { type: integer }
+        features: { $ref: '#/components/schemas/Dates' }
+    Debit:
+      type: object
+      required: [feature]
+      properties:
+        feature: { type: string }
+    Charged:
+      type: object
+      required: [points, cost]
+      properties:
+        points: { type: integer }
+        cost: { type: integer }
+    Actor:
+      type: object
+      required: [id, username, parent_id, permissions, scope, rate_bp, disabled, share_margin, apps, admin, balance, opening_fee, opening_bonus, transfer_bp, child_rate_bp]
+      properties:
+        id: { type: integer }
+        username: { type: string }
+        parent_id: { type: integer }
+        permissions: { type: array, items: { type: string } }
+        scope: { type: string }
+        rate_bp: { type: integer }
+        disabled: { type: boolean }
+        share_margin: { type: boolean }
+        opening_fee: { type: integer }
+        opening_bonus: { type: integer }
+        transfer_bp: { type: integer }
+        child_rate_bp: { type: integer }
+        apps: { type: array, items: { type: integer } }
+        admin: { type: boolean }
+        balance: { type: integer }
+    Me:
+      type: object
+      required: [actor, csrf, bulletin]
+      properties:
+        actor: { $ref: '#/components/schemas/Actor' }
+        csrf: { type: string }
+        bulletin: { type: string }
+    AgentBulletin:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, maxLength: 1000 }
+    ChangePassword:
+      type: object
+      required: [old, password]
+      properties:
+        old: { type: string }
+        password: { type: string }
+    Page:
+      type: object
+      required: [total, page, size, items]
+      properties:
+        total: { type: integer }
+        page: { type: integer }
+        size: { type: integer }
+        items: { type: array, items: { $ref: '#/components/schemas/Record' } }
+    App:
+      type: object
+      required: [code, name, status, policy]
+      properties:
+        id: { type: integer }
+        code: { type: string }
+        name: { type: string }
+        status: { type: string, enum: [normal, free, stopped] }
+        policy: { $ref: '#/components/schemas/Policy' }
+    Policy:
+      type: object
+      required: [version, force_update, update_url, notice, data, heartbeat, lease, sessions, replace, devices, unbind, unbind_points, unbind_seconds, register, reg_limit, reg_hours, gift_seconds, gift_points, trial_seconds, trial_hours, costs]
+      properties:
+        version: { type: string }
+        force_update: { type: boolean }
+        update_url: { type: string }
+        notice: { type: string }
+        data: { type: string }
+        heartbeat: { type: integer }
+        lease: { type: integer }
+        sessions: { type: integer }
+        replace: { type: boolean }
+        devices: { type: integer }
+        unbind: { type: boolean }
+        unbind_points: { type: integer }
+        unbind_seconds: { type: integer }
+        register: { type: boolean }
+        reg_limit: { type: integer }
+        reg_hours: { type: integer }
+        gift_seconds: { type: integer }
+        gift_points: { type: integer }
+        trial_seconds: { type: integer }
+        trial_hours: { type: integer }
+        costs: { $ref: '#/components/schemas/Amounts' }
+    Plan:
+      type: object
+      required: [app_id, name, kind, prefix, features, points, price, wallet_value, enabled]
+      properties:
+        id: { type: integer }
+        app_id: { type: integer }
+        name: { type: string }
+        kind: { type: string, enum: [single, recharge, wallet] }
+        prefix: { type: string }
+        features: { $ref: '#/components/schemas/Amounts' }
+        points: { type: integer }
+        price: { type: integer }
+        wallet_value: { type: integer }
+        enabled: { type: boolean }
+    NewUser:
+      type: object
+      required: [app_id, username, password]
+      properties:
+        app_id: { type: integer }
+        username: { type: string }
+        password: { type: string }
+        note: { type: string }
+        features: { $ref: '#/components/schemas/Amounts' }
+        points: { type: integer }
+    Command:
+      type: object
+      required: [action, reason]
+      properties:
+        action: { type: string, enum: [grant, revoke, freeze, unfreeze, kick, unbind, note, reset, points, transfer] }
+        reason: { type: string }
+        feature: { type: string }
+        expires_at: { type: string, format: date-time }
+        amount: { type: integer }
+        password: { type: string }
+        agent_id: { type: integer }
+    Deny:
+      type: object
+      required: [app_id, kind, value, reason]
+      properties:
+        app_id: { type: integer }
+        kind: { type: string, enum: [device, ip] }
+        value: { type: string }
+        reason: { type: string }
+        expires_at: { type: string, format: date-time }
+    Agent:
+      type: object
+      required: [username, parent_id, permissions, scope, rate_bp, disabled, share_margin, apps, prices, note]
+      properties:
+        username: { type: string }
+        parent_id: { type: integer }
+        permissions: { type: array, items: { type: string } }
+        scope: { type: string }
+        rate_bp: { type: integer }
+        disabled: { type: boolean }
+        share_margin: { type: boolean }
+        opening_fee: { type: integer }
+        opening_bonus: { type: integer }
+        transfer_bp: { type: integer }
+        child_rate_bp: { type: integer }
+        apps: { type: array, items: { type: integer } }
+        expected_fee: { type: integer }
+        prices: { type: array, items: { $ref: '#/components/schemas/Price' } }
+        note: { type: string }
+        password: { type: string }
+    Price:
+      type: object
+      required: [plan_id, disabled]
+      properties:
+        plan_id: { type: integer }
+        price: { type: integer, nullable: true }
+        disabled: { type: boolean }
+    Node:
+      type: object
+      required: [id, username, disabled, children]
+      properties:
+        id: { type: integer }
+        username: { type: string }
+        disabled: { type: boolean }
+        children: { type: boolean }
+    Funds:
+      type: object
+      required: [agent_id, amount, reason]
+      properties:
+        expected_cost: { type: integer }
+        agent_id: { type: integer }
+        amount: { type: integer }
+        reason: { type: string }
+    Funding:
+      type: object
+      required: [ref, balance]
+      properties:
+        ref: { type: string }
+        cost: { type: integer }
+        balance: { type: integer }
+    Reference:
+      type: object
+      required: [ref]
+      properties:
+        ref: { type: string }
+    Reversal:
+      type: object
+      required: [ref, reason]
+      properties:
+        ref: { type: string }
+        reason: { type: string }
+    WalletCard:
+      type: object
+      required: [card]
+      properties:
+        card: { type: string }
+    Check:
+      type: object
+      required: [wallets, balance, wallet_errors, batch_errors, card_errors, checked_at]
+      properties:
+        wallets: { type: integer }
+        balance: { type: integer }
+        wallet_errors: { type: array, items: { type: integer } }
+        batch_errors: { type: array, items: { type: integer } }
+        card_errors: { type: array, items: { type: integer } }
+        checked_at: { type: string, format: date-time }
+    Order:
+      type: object
+      required: [plan_id, quantity]
+      properties:
+        plan_id: { type: integer }
+        quantity: { type: integer }
+        version: { type: string }
+        note: { type: string }
+    Quote:
+      type: object
+      required: [plan, version, unit_price, total, balance, remaining]
+      properties:
+        plan: { $ref: '#/components/schemas/Plan' }
+        version: { type: string }
+        unit_price: { type: integer }
+        total: { type: integer }
+        balance: { type: integer }
+        remaining: { type: integer }
+    Batch:
+      type: object
+      required: [batch_id, quantity, total, download_until]
+      properties:
+        batch_id: { type: integer }
+        quantity: { type: integer }
+        total: { type: integer }
+        download_until: { type: string, format: date-time }
+    Void:
+      type: object
+      required: [reason, replace]
+      properties:
+        reason: { type: string }
+        replace: { type: boolean }
+    Report:
+      type: object
+      required: [users, registrations, online, expiring, long_term, expired, issued, spent, used, activations, redemptions, available, income, outgoing, trend]
+      properties:
+        users: { type: integer }
+        registrations: { type: integer }
+        online: { type: integer }
+        expiring: { type: integer }
+        long_term: { type: integer }
+        expired: { type: integer }
+        issued: { type: integer }
+        spent: { type: integer }
+        used: { type: integer }
+        activations: { type: integer }
+        redemptions: { type: integer }
+        available: { type: integer }
+        income: { type: integer }
+        outgoing: { type: integer }
+        trend: { type: array, items: { $ref: '#/components/schemas/Day' } }
+    Day:
+      type: object
+      required: [day, registrations, issued, used]
+      properties:
+        day: { type: string }
+        registrations: { type: integer }
+        issued: { type: integer }
+        used: { type: integer }
+    Job:
+      type: object
+      required: [resource, action]
+      properties:
+        resource: { type: string }
+        action: { type: string }
+        ids: { type: array, items: { type: integer } }
+        exclude: { type: array, items: { type: integer } }
+        expected: { type: integer, description: 确认时的目标数量，提交时发生变化会返回冲突 }
+        filters: { type: object, additionalProperties: { type: string } }
+        all: { type: boolean }
+    JobID:
+      type: object
+      required: [id, total]
+      properties:
+        id: { type: integer }
+        total: { type: integer }
+    Failure:
+      type: object
+      required: [target_id, error]
+      properties:
+        target_id: { type: integer }
+        error: { type: string }
